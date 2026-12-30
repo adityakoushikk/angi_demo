@@ -11,7 +11,7 @@ __pycache__/
 data/
 .DS_Store
 
-/netic-angi.zip
+/*.zip
 
 # Keep local interview notes out of commits
-/README.md
+/README.local.md
