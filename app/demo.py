@@ -28,6 +28,8 @@ def seed_examples(db, mail):
         for i, (first, last, account, service, urgency, note, retries) in enumerate(EXAMPLES):
             address = {"AddressFirstLine": f"{141+i} Maple Ave", "AddressSecondLine": "",
                        "City": "Denver", "State": "CO", "PostalCode": f"8020{i+1}"}
+            if account == "345678":
+                address.update(City="Albuquerque", State="NM", PostalCode="87122")
             payload = dict(fixture, FirstName=first, LastName=last, PhoneNumber=f"303555010{i}",
                            PostalAddress=address, Email=f"{first}.{last}@example.com".lower(),
                            ALAccountId=account, CorrelationId=ids[i], Category=service,

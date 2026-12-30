@@ -84,17 +84,37 @@ def test_same_customer_can_request_more_work_or_contact_another_tenant(client, p
         {**payload, "CorrelationId": "dbeac885-8997-4b76-9ea9-4a111d426db1"},
         {**payload, "ALAccountId": "789012"},
     ]
-    for body in requests:
+    for index, body in enumerate(requests):
         result = client.post(ROUTE, headers=AUTH, json=body)
         assert result.status_code == 200
         assert result.headers["X-Lead-Duplicate"] == "false"
+        expected = "true" if index == 1 else "false"
+        assert result.headers["X-Lead-Repeat"] == expected
+        assert result.headers["X-Credit-Review"] == expected
     rows = db.list_leads()
-    assert len({row["email"]["id"] for row in rows}) == 3
+    assert len({row["id"] for row in rows}) == 3
+    assert len({row["email"]["id"] for row in rows if row["email"]["id"]}) == 2
+    assert rows[1]["email"]["status"] == "suppressed"
+    assert rows[1]["original_lead_id"] == rows[2]["id"]
     assert sorted(row["tenant_name"] for row in rows) == [
         "Denver Plumbing", "Sparkle Cleaning", "Sparkle Cleaning",
     ]
     plumbing = next(row for row in rows if row["tenant_name"] == "Denver Plumbing")
     assert plumbing["email"]["reply_to"] == "pipes@example.com"
+
+
+def test_email_matching_keeps_raw_payload_and_strips_recipient(client, payload, db):
+    original = dict(payload, Email="  Jamie.Rivera@example.com ")
+    assert client.post(ROUTE, headers=AUTH, json=original).status_code == 200
+    saved, = db.list_leads()
+    assert saved["payload"] == original
+    assert saved["email"]["recipient"] == "Jamie.Rivera@example.com"
+    repeat = dict(payload, CorrelationId="again", PhoneNumber="2125550111", Email="jamie.rivera@example.com")
+    response = client.post(ROUTE, headers=AUTH, json=repeat)
+    assert response.headers["X-Lead-Repeat"] == "true"
+    assert db.list_leads()[0]["rebate"]["matched_on"] == ["email"]
+    invalid = dict(payload, Email="jamie@example.com\r\n")
+    assert client.post(ROUTE, headers=AUTH, json=invalid).status_code == 422
 
 
 def test_reused_id_cannot_redirect_existing_email(client, payload, db):

@@ -6,6 +6,7 @@
   <title>Lead inbox · Netic</title>
   <link rel="icon" href="/static/mark.svg">
   <link rel="stylesheet" href="/static/style.css">
+  <script defer src="/static/webhook.js"></script>
   <script defer src="/static/app.js"></script>
 </head>
 <body>
@@ -15,6 +16,7 @@
     <nav aria-label="Workspace">
       <a href="#leads" data-nav="leads"><i data-icon="inbox"></i>Lead inbox<span id="rail-count"></span></a>
       <a href="#emails" data-nav="emails"><i data-icon="mail"></i>Email outbox</a>
+      <a href="#reviews" data-nav="reviews"><i data-icon="shield"></i>Credit review<span id="review-count"></span></a>
       <a href="#tenants" data-nav="tenants"><i data-icon="building"></i>Tenants</a>
     </nav>
     <div class="rail-label">Integration</div>
@@ -38,6 +40,7 @@
     </header>
     <div class="content">
       <div id="offline" role="alert" hidden>Dashboard disconnected. Start the local server to reconnect.</div>
+      <div id="upgrade" class="warning" role="alert" hidden>Restart the app to enable credit review. In the project folder, run <code>./run.sh --stop</code> then <code>./run.sh --tunnel</code>.</div>
       <div class="page-title">
         <div><h1 id="title">Lead inbox</h1><p id="subtitle">Track Angi requests and their booking emails.</p></div>
         <button class="primary" id="add" disabled><i data-icon="plus"></i>Test lead</button>
@@ -51,6 +54,7 @@
           <label class="select"><i data-icon="filter"></i><select id="status" aria-label="Filter by email status">
             <option value="">All statuses</option><option value="preview">Preview</option><option value="pending">Pending</option>
             <option value="sending">Sending</option><option value="accepted">Accepted</option><option value="failed">Failed</option>
+            <option value="suppressed">Suppressed</option>
           </select><i data-icon="down"></i></label>
         </div>
         <div id="rows" aria-label="Lead records"></div>
@@ -69,9 +73,13 @@
     <pre id="receipt" role="status" hidden></pre>
     <div class="tabs">
       <button data-tab="lead">Lead details</button><button data-tab="email">Email</button><button data-tab="json">Raw JSON</button>
+      <button data-tab="review" hidden>Credit review</button>
     </div>
     <div class="detail-body" id="detail-body"></div>
-    <div class="dialog-bottom"><span id="replays"></span><button id="replay" class="secondary"><i data-icon="refresh"></i>Replay request</button></div>
+    <div class="dialog-bottom"><span id="replays"></span>
+      <button id="replay" class="secondary" title="Send the same ID and payload"><i data-icon="refresh"></i>Replay request</button>
+      <button id="repeat" class="secondary" title="Keep this contact and generate a new ID"><i data-icon="plus"></i>Repeat lead</button>
+    </div>
   </dialog>
 
   <dialog id="composer" aria-labelledby="composer-title">
@@ -83,6 +91,7 @@
           <label>First name<input name="FirstName" required maxlength="120"></label>
           <label>Last name<input name="LastName" required maxlength="120"></label>
           <label class="wide">Email address<input name="Email" required type="email"></label>
+            <p id="contact-help" class="wide"></p>
           <label class="wide">Angi account<select id="test-tenant" name="ALAccountId"></select></label>
           <label>Service<input name="Category" required maxlength="120"></label>
           <label>Urgency<input name="Urgency" required maxlength="120"></label>
@@ -101,6 +110,7 @@
             <label class="wide">Correlation ID<input name="CorrelationId" required maxlength="128"></label>
           </div>
         </details>
+        <p id="match-hint" hidden></p>
         <p id="form-error" role="alert" hidden></p>
       </div>
       <div class="dialog-bottom"><button data-close class="secondary" type="button">Cancel</button><button type="submit" id="submit" class="primary">Submit test lead</button></div>

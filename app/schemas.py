@@ -33,6 +33,6 @@ class AngiLead(BaseModel):
     @field_validator("Email", mode="before")
     @classmethod
     def single_address(cls, value):
-        if not isinstance(value, str) or any(c in value for c in "<>,;\r\n") or value != value.strip():
+        if not isinstance(value, str) or any(c in value for c in "<>,;\r\n"):
             raise ValueError("Expected one email address")
-        return value
+        return value.strip()

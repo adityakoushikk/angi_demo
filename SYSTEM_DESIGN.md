@@ -1,10 +1,10 @@
 # Angi intake architecture
 
-**Design goal** — Respond to an eligible homeowner quickly, from the correct business, without losing a request or scheduling two introductions when Angi retries. The system accepts a lead only after it saves both the lead and its follow-up email.
+The app routes a request to the right business, records each distinct submission and avoids sending a second introduction to a recent contact. It returns a receipt only after SQLite commits the lead, any review evidence and any email job together.
 
 Run `./run.sh --demo --tunnel` from this folder on macOS with Python 3.12 and ngrok configured. Open [the local dashboard](http://127.0.0.1:8001) and use `./post.sh --ngrok` in another terminal. Demo mode saves email previews locally. Stop with `./run.sh --stop`.
 
-[Example request](fixtures/lead.json) · [Tenant configuration](fixtures/tenants.json)
+[Demo walkthrough](DEMO.md) · [Example request](fixtures/lead.json) · [Tenant configuration](fixtures/tenants.json)
 
 ## Follow one request
 
@@ -13,25 +13,27 @@ Interviewer acting as Angi
    │  HTTPS POST /api/leads/angi, JSON and X-API-KEY
    ▼
 ngrok → FastAPI on 127.0.0.1:8000
-   │  Authenticate → validate nested payload → look up ALAccountId
+   │  Authenticate → validate nested payload
    ▼
 SQLite write transaction
-   ├─ Unknown account             → 422, no write
-   ├─ Same key, different payload → 409, preserve original lead
-   ├─ Exact replay                → increment duplicate count, return original 200
-   └─ New pair                    → insert lead + pending email together
-                                      │
-                                    COMMIT
-                                      │
-          ┌───────────────────────────┴────────────────────┐
-          ▼                                                ▼
-HTTP 200 with job number                       Background sender claims job
-                                               ├─ Preview → local email only
-                                               ├─ Resend / SMTP → homeowner
-                                               └─ Record result and retry time
-                                                            │
-                                                            ▼
-Local dashboard on 127.0.0.1:8001  ◀───────────────────── SQLite
+   ├─ Unmapped ALAccountId → 422
+   ├─ Known account + CorrelationId
+   │     ├─ Changed data → 409, preserve original lead
+   │     └─ Same data → count retry, return original receipt
+   └─ New submission → save lead for this business
+         ├─ Recent phone or email match → link prior lead, skip email
+         ├─ No contact match → queue one introduction
+         └─ Contact match or ZIP outside service area → save review evidence
+   │
+   ▼
+ COMMIT
+   ├─ HTTP 200 with job number
+   └─ Background sender picks up queued emails
+          ├─ Preview → local email only
+          ├─ Resend / SMTP → homeowner
+          └─ Save outcome and any retry time in SQLite
+
+Local dashboard on 127.0.0.1:8001 reads leads, reviews and email status.
 ```
 
 The two paths after commit run independently. A slow provider does not block the HTTP response. A successful provider call means the provider accepted the email. Only the homeowner's mailbox or a delivery event can prove delivery.
@@ -51,19 +53,39 @@ The two paths after commit run independently. A slow provider does not block the
 ## Database model
 
 ```text
-tenants (one) ────────< leads (many) ───────── email_outbox (one per lead)
-   id                 tenant_id, id           lead_id UNIQUE, id (UUID)
+tenants  1 ─── many leads
+                     ├── optional earlier lead via original_lead_id
+                     ├── optional email_outbox job
+                     └── optional rebate_candidates review
 ```
 
 | Table | Data | Invariant |
 | --- | --- | --- |
-| `tenants` | Internal ID, Angi account ID, name, reply address, active flag | One configured account identifies a business. Retired mappings remain available for historical records. |
-| `leads` | Tenant ID, account, correlation ID, source, category, urgency, time, duplicate count and complete JSON | `UNIQUE(angi_account_id, correlation_id)` prevents two records for one delivery. |
-| `email_outbox` | Lead ID, frozen sender and content, mode, status, attempts, lease, retry time, acceptance time, provider reference and error code | `UNIQUE(lead_id)` ensures a single introduction job per lead. |
+| `tenants` | Internal ID, Angi account ID, name, reply address, active flag and optional service ZIPs | One configured account identifies a business. Retired mappings remain available for historical records. |
+| `leads` | Business, correlation ID, original JSON, normalized contact details, receipt time, retry count, optional earlier lead and first outreach time | `UNIQUE(angi_account_id, correlation_id)` keeps retries on the same row. |
+| `email_outbox` | Lead ID, frozen sender and content, mode, status, attempts, lease, retry time, acceptance time, provider reference and error code | `UNIQUE(lead_id)` allows at most one introduction per lead. Suppressed leads have no job. |
+| `rebate_candidates` | Lead and the evidence that triggered review | Review stays local to the demo. No claim is submitted to Angi. |
 
-**Example** — Bob's first request on account `123456` maps to Sparkle Cleaning. Account `789012` maps to Denver Plumbing, and `345678` maps to Reliable HVAC. Each new request adds a lead row with its own tenant foreign key. A repeat customer with a new correlation ID can request more work. A different business can receive the same correlation ID independently.
+For example, Sparkle Cleaning is one business row for account `123456`. Each distinct submission adds a lead row linked to that business. The app never needs to add a column to the business when another homeowner requests service. Denver Plumbing (`789012`) and Reliable HVAC (`345678`) have independent histories.
 
-**Assumptions to confirm** — The supplied *Angi JSON Lead Feed* PDF shows both IDs on page 3, but omits them from the required-fields table on page 2. This implementation requires both as nonempty strings. It assumes retries keep both IDs and the same JSON values. A reordering of object properties is harmless. Unit or address line two can be blank or omitted. The original JSON values and extra fields are retained, while key order and whitespace are normalized. One shared API key authenticates the trusted lead source. It does not isolate untrusted tenant clients.
+## What qualifies for review
+
+1. **Check the submission ID first.** Suppose Jamie submits a request on Monday. If Angi resends the same data with the same account and `CorrelationId`, return the same job number and `X-Lead-Duplicate: true`. This is a transport retry. No additional review or email is created.
+2. **Check the contact for a new ID.** Jamie submits again on Wednesday under a different ID. The app compares normalized phone numbers and email addresses within the same business. For example, `(317) 555-0142` and `3175550142` match, as do `Jamie@example.com` and `jamie@example.com`. A match on either field in the last 45 days saves a second lead with its own job number, sets `original_lead_id`, flags it in **Credit review** and skips the introduction. The receipt has `X-Lead-Duplicate: false`, `X-Lead-Repeat: true` and `X-Credit-Review: true`.
+3. **Check the ZIP separately.** Reliable HVAC has example service ZIPs `87122` and `87111`. A different ZIP triggers review even for a new contact. A ZIP flag alone allows the introduction. When both checks match, a single review records both reasons and the email stays suppressed. Businesses without service ZIPs skip this check.
+4. **Review the evidence.** A shared family phone or a new job at the same house can cause a false match. Compare both requests, dates, service descriptions and contact details. For a ZIP flag, confirm the correct service address and business profile. A suppressed lead has no pending email, so a genuine new job may require manual follow-up.
+
+The lookback is a product choice. Set `REPEAT_WINDOW_DAYS=30` in `.env` and restart to change it from 45 days. [Angi’s lead credit guidelines](https://pro.homeadvisor.com/terms/lead-credit-guidelines) describe discretionary credits for cases such as a consumer submitting the same request twice or supplying an incorrect ZIP whose correction falls outside the business profile. They require requests within 30 days of the charge. The local lead receipt time cannot establish the charge date. The demo assumes no fixed fee, guaranteed refund or universal 24-hour outreach requirement.
+
+### What do the email timestamps mean?
+
+`leads.first_outreach_at` records when the worker first claims a live job. It can be set even if the process crashes before contacting the mail provider. Retries preserve that first timestamp. `email_outbox.accepted_at` records provider acceptance. Neither timestamp proves delivery. Preview and suppressed leads record no live outreach.
+
+On upgrade, the app indexes contacts from existing payloads. For old accepted messages the earliest known evidence is the acceptance time, shown as **First evidence**. The upgrade creates no historical reviews and queues no new emails. Earlier previews in the same database count as contacts. Use the separate `--demo` database when rehearsing.
+
+### Assumptions to confirm
+
+The supplied *Angi JSON Lead Feed* PDF shows both IDs on page 3, but omits them from the required-fields table on page 2. This implementation requires both as nonempty strings. It assumes retries keep both IDs and the same JSON values. A reordering of object properties is harmless. Unit or address line two can be blank or omitted. The original JSON values and extra fields are retained, while key order and whitespace are normalized. One shared API key authenticates the trusted lead source. It does not isolate untrusted tenant clients.
 
 ## What happens under failure
 
@@ -74,8 +96,8 @@ tenants (one) ────────< leads (many) ─────────
 | Incomplete lead, invalid email or unknown account | 422. Fix the data or mapping before replaying. No fallback tenant. |
 | Angi repeats an accepted request | 200 with the same success text and job number. Increment the duplicate count. Never enqueue another message. |
 | Same account and correlation ID, changed payload | 409. Do not silently replace the original recipient. Determine whether the source intended a correction or a new request. |
-| Two simultaneous deliveries | A short SQLite transaction and database uniqueness serialize the inserts. The second caller receives the original receipt on an exact replay. |
-| Email row cannot be inserted | Roll back the lead as well. A SQLite error means 503, permitting an Angi retry. |
+| Two simultaneous deliveries | SQLite serializes writes. An identical retry receives the original receipt. Two new IDs for the same contact and business produce two leads and one introduction. |
+| Required email or review row cannot be inserted | Roll back the lead as well. A SQLite error means 503, permitting an Angi retry. |
 | Network failure before Angi sees the success response | Angi can safely retry. The PDF specifies up to three retries, 15 minutes apart. A 200 without the agreed success marker also triggers a retry. |
 | Temporary provider rejection or timeout | Retry eligible failures after 30, 120 and 600 seconds, respecting longer provider retry hints. Stop after four attempts. These are independent of Angi's retry schedule. |
 | Crash while sending | A 90-second lease prevents immediate reprocessing. A late result cannot overwrite a newer claim. Resend retries reuse `angi-intro/<outbox UUID>` and the frozen message within the [24-hour window](https://resend.com/docs/dashboard/emails/idempotency-keys). Stale uncertain jobs require review. |
@@ -94,15 +116,16 @@ tenants (one) ────────< leads (many) ─────────
 
 ## Analytics and production boundaries
 
-In SQLite, timestamps use UTC Unix seconds. This query counts leads per tenant and measures provider acceptance latency. Preview records have no acceptance timestamp.
+In SQLite, timestamps use UTC Unix seconds. The left join keeps suppressed leads in the totals. The average includes only provider-accepted messages.
 
 ```sql
-SELECT t.name, count(*) AS leads, sum(l.duplicate_count) AS duplicates,
-       sum(e.status = 'failed') AS failures,
+SELECT t.name, count(*) AS leads, sum(l.duplicate_count) AS webhook_retries,
+       count(l.original_lead_id) AS repeat_contacts,
+       count(CASE WHEN e.status = 'failed' THEN 1 END) AS failures,
        round(avg(e.accepted_at - l.received_at), 2) AS avg_seconds_to_accept
 FROM leads AS l
 JOIN tenants AS t ON t.id = l.tenant_id
-JOIN email_outbox AS e ON e.lead_id = l.id
+LEFT JOIN email_outbox AS e ON e.lead_id = l.id
 GROUP BY t.id, t.name;
 ```
 

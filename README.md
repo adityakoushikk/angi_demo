@@ -1,8 +1,8 @@
 # Angi lead intake
 
-This service receives an Angi lead, identifies the business that should follow up, and saves the request and a personalized booking email in SQLite. The local dashboard shows the original JSON, the selected business and the email.
+This service routes each Angi lead to a business and stores the request in SQLite. It queues a personalized booking email for a new contact. If the same business recently received a lead with the same phone or email, the app saves the new request for review and skips a second introduction.
 
-**Preview mode is the default.** You can test the complete intake flow without an Angi account or email credentials. No email leaves the machine in preview mode.
+**Preview mode is the default.** You can test the complete intake flow without an Angi account or email credentials. No email leaves the machine in preview mode. See the [demo walkthrough](DEMO.md) to practice using **Test lead** and then hand off the curl test.
 
 ## Choose how to test
 
@@ -25,6 +25,10 @@ For a separate database without samples, use `./run.sh` instead. Stop with Ctrl+
 
 ## Send your own lead
 
+**Fastest path during a demo** — The host can use [Angi webhook](http://127.0.0.1:8001/#webhook) to choose a business and **New example**, then share **Copy curl** and privately send **Copy API key**. Paste the command into Bash or Zsh. It prompts for the key, and for a consenting recipient if the host left the email blank. **Copy JSON** provides the body for a custom client. Replace the placeholder address before sending live mail.
+
+### Standalone curl
+
 In a second Bash or Zsh terminal, use the local URL below or replace it with the **full URL** from the demo host, including `/api/leads/angi`. Paste the API key when the terminal waits for input and press Enter. The key stays hidden.
 
 ```sh
@@ -32,7 +36,9 @@ WEBHOOK_URL='http://127.0.0.1:8000/api/leads/angi'
 read -rs ANGI_API_KEY
 ```
 
-Run the following request as written or change the sample fields. Use fictional contact information in preview mode. Keep phone numbers, postal codes and both IDs as JSON strings.
+The request below uses fictional data for **preview mode**. In **live mode**, replace `Email` with an approved inbox before sending. The sender comes from the host’s configuration. The recipient comes from the JSON.
+
+Keep phone numbers, postal codes and both IDs as JSON strings. To test a fresh introduction on a database that already has leads, use a new `CorrelationId`, a phone number **and** an email address unused recently by this business. Matching either contact field suppresses the introduction.
 
 ```sh
 printf 'X-API-KEY: %s\n' "$ANGI_API_KEY" | curl -sS -i -X POST "$WEBHOOK_URL" \
@@ -59,32 +65,43 @@ printf 'X-API-KEY: %s\n' "$ANGI_API_KEY" | curl -sS -i -X POST "$WEBHOOK_URL" \
   }'
 ```
 
-The first request returns HTTP 200 with a generated job number. For example, a new demo database with nine sample leads returns the following receipt.
+On a fresh demo database with nine samples, the first request returns a receipt like this.
 
 ```http
 HTTP/1.1 200 OK
 X-Lead-Id: 10
 X-Lead-Duplicate: false
+X-Lead-Repeat: false
+X-Credit-Review: false
 
 <success>job number 10</success>
 ```
 
-A 200 confirms that the lead and its email job were saved. In the dashboard, search for **Jamie Rivera** and open the lead. **Lead details** shows Sparkle Cleaning, **Raw JSON** shows the request, and **Email** shows the invitation to suggest two appointment times.
+HTTP 200 means the app saved the request or recognized a retry. Mail delivery happens separately. Search for **Jamie Rivera** in the dashboard. **Lead details** shows Sparkle Cleaning, **Raw JSON** shows the request, and **Email** shows the invitation to suggest two appointment times.
 
-### Verify routing and retries
+### Verify routing, retries and credit review
+
+Run this table in **preview mode** to avoid sending live email when switching businesses. Submit the original example once, then start each test from that example. Use a distinct new ID for each row that calls for one.
 
 | Change to the example | Expected result |
 | --- | --- |
-| Run the identical curl command again | 200, same job number, `X-Lead-Duplicate: true`, one email job |
-| Change only `Email` while keeping both IDs | 409, original recipient preserved |
-| Supply a new `CorrelationId` | 200, new lead even for a returning homeowner |
-| Change only `ALAccountId` to `"789012"` | 200, separate lead for Denver Plumbing |
-| Set `ALAccountId` to `"999999"` | 422, no matching business and no email job |
-| Omit the API key or use an incorrect key | 401, no lead saved |
+| Send the same request again | 200, same job number, `X-Lead-Duplicate: true`. No extra lead or email. |
+| Change only `Email` while keeping both IDs | 409. The original lead and recipient stay unchanged. |
+| Use a new `CorrelationId`, `"(317) 555-0142"` and `"another@example.com"` | 200, new job number, `X-Lead-Duplicate: false`, `X-Lead-Repeat: true` and `X-Credit-Review: true`. Only the phone matches. No second email. |
+| Use a new ID, `"3175550144"` and `"Jamie.Rivera@example.com"` | 200, new lead. Only the email matches. Review flagged and introduction skipped. |
+| Use a new ID, `"3175550143"` and `"jamie.second@example.com"` | 200, new lead and a new email preview. |
+| Change only `ALAccountId` to `"789012"` | 200, separate lead and introduction for Denver Plumbing. |
+| Change only `ALAccountId` to `"345678"` | 200, Reliable HVAC. ZIP `46203` triggers review. A ZIP flag alone still queues an email. |
+| Set `ALAccountId` to `"999999"` | 422, no matching business and no saved lead. |
+| Omit the API key or use an incorrect key | 401, no lead saved. |
 
-The [tenant mappings](fixtures/tenants.json) also include `"345678"` for Reliable HVAC. Each account has its own set of correlation IDs. Use a fresh ID when editing a previously submitted request to represent a new lead.
+`ALAccountId` selects the [configured business](fixtures/tenants.json). `CorrelationId` identifies one submission to that account. The job number is the app’s own ID for the stored lead. **Credit review** shows why a lead was flagged and links a repeat to the earlier lead.
 
-From the repository root, `./post.sh` submits [the supplied fixture](fixtures/lead.json) with the local key. Use `./post.sh --new` for a fresh ID or `./post.sh --file path/to/lead.json` for your own file.
+The demo checks the previous **45 days** of leads per business. Set `REPEAT_WINDOW_DAYS=30` in `.env` and restart to try a shorter window. Reliable HVAC covers `87122` and `87111` in this example. Businesses without configured ZIPs skip that check.
+
+These are local review rules. The app never requests or promises a credit. [Angi’s published guidelines](https://pro.homeadvisor.com/terms/lead-credit-guidelines) describe discretionary credits and a separate 30-day deadline from the charge. See [how review works](SYSTEM_DESIGN.md#what-qualifies-for-review) for the evidence a person should check.
+
+In preview mode, `./post.sh` sends [the fixture](fixtures/lead.json) with the local key. Run it twice to exercise retries, then run `./post.sh --new` to submit the same contact under a new ID. Use `./post.sh --file path/to/lead.json` for your own file.
 
 ## Host a remote test with ngrok
 
@@ -104,9 +121,11 @@ Only tunnel port 8000. Port 8001 exposes local contact data and configuration. T
 ./run.sh --gmail --tunnel
 ```
 
-**Check delivery.** Refresh [the dashboard](http://127.0.0.1:8001). Confirm **Live · Gmail** in the sidebar. The live inbox uses `data/leads.sqlite3`, separate from the nine sample leads. Select **Test lead**, verify your own address is the recipient, submit and confirm. Look for the booking invitation in your Gmail inbox. A new authenticated webhook sends to its `Email` address automatically, so use only approved addresses for live tests.
+**Check delivery.** Refresh [the dashboard](http://127.0.0.1:8001). Confirm **Live · Gmail** in the sidebar. The live inbox uses `data/leads.sqlite3`, separate from the nine sample leads. Select **Test lead** and use your own approved inbox. For an introduction, choose a business that has not received that email or phone recently. Submit, confirm and check the recipient inbox. A second submission with the same contact details for that business will skip the email, even with a new ID.
 
 **Restart** with `./run.sh --tunnel` to reuse the saved Gmail configuration. The launcher reuses an existing local tunnel to port 8000 if one is available. A separately started ngrok process must be stopped separately.
+
+**Practice without sending** by stopping the server, then running `MAIL_MODE=preview ./run.sh --demo`. This leaves the saved Gmail settings intact. In live Gmail mode **Test lead** suggests a unique [plus address](https://support.google.com/a/users/answer/9282734) for the sender’s inbox and an unused fictional phone. **Repeat lead** reuses the contact with a fresh submission ID.
 
 **Return to preview** with `./run.sh --stop`, then set `MAIL_MODE=preview` in `.env`, clear `SMTP_PASSWORD` and run `./run.sh --demo`. Revoke the App Password in Google when finished. Never share `.env` or the App Password with a tester.
 
@@ -119,7 +138,7 @@ Stop the service, keep the generated key, and edit the ignored `.env` file using
 | Resend | `MAIL_MODE=resend`, `EMAIL_FROM`, `RESEND_API_KEY` |
 | SMTP | `MAIL_MODE=smtp`, `EMAIL_FROM`, `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_SECURITY=starttls`, `SMTP_PORT=587` |
 
-Start with `./run.sh` or `./run.sh --tunnel` without `--demo`. Submit a new correlation ID with the approved email address. Existing previews stay local. **Accepted** means the provider accepted the message. Verify delivery in the recipient's inbox.
+Start with `./run.sh` or `./run.sh --tunnel` without `--demo`. Use a fresh correlation ID, approved email address and phone number for the business. Existing previews stay local. **Accepted** means the provider accepted the message. Verify delivery in the recipient's inbox.
 
 ## Tests and architecture
 

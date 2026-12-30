@@ -78,3 +78,36 @@ def test_approved_tunnel_is_shown_with_full_path(db):
     with client(db) as http, patch("app.dashboard.public_base", return_value="https://demo.example.com"):
         url = http.get("/api/tunnel",headers=LOCAL).json()["url"]
         assert url == "https://demo.example.com/api/leads/angi"
+
+
+def test_review_is_private_and_replay_preserves_review_status(db):
+    with client(db) as http:
+        state = http.get("/api/dashboard", headers=LOCAL).json()
+        assert state["repeat_window_days"] == 45
+        assert state["tenants"][2]["service_zips"] == ["87111", "87122"]
+        assert http.get("/static/webhook.js").status_code == 200
+        first = dict(state["fixture"], ALAccountId="345678")
+        result = http.post("/api/simulate", headers=LOCAL, json=first)
+        assert result.headers["X-Lead-Repeat"] == "false"
+        assert result.headers["X-Credit-Review"] == "true"
+        repeat = dict(first, CorrelationId="second")
+        response = http.post("/api/simulate", headers=LOCAL, json=repeat)
+        assert response.headers["X-Lead-Repeat"] == "true"
+        assert response.headers["X-Lead-Duplicate"] == "false"
+        assert response.headers["X-Credit-Review"] == "true"
+        path = "/api/reviews/2/reviewed"
+        assert http.post(path).status_code == 403
+        assert http.post(path, headers={**LOCAL, "Origin": "https://other.example.com"}).status_code == 403
+        assert http.post("/api/reviews/999/reviewed", headers=LOCAL).status_code == 404
+        assert http.post(path, headers=LOCAL).json() == {"status": "reviewed"}
+        replay = http.post("/api/simulate", headers=LOCAL, json=repeat)
+        assert replay.headers["X-Lead-Duplicate"] == "true"
+        assert replay.headers["X-Lead-Repeat"] == "true"
+        lead, earlier = http.get("/api/dashboard", headers=LOCAL).json()["leads"]
+        assert lead["rebate"]["status"] == "reviewed"
+        assert lead["email"]["status"] == "suppressed"
+        assert earlier["email"]["status"] == "pending"
+        assert http.post("/api/reviews/2/open", headers=LOCAL).json() == {"status": "open"}
+    public = create_public_app(db, KEY, MailSettings(), start_worker=False)
+    with TestClient(public) as http:
+        assert http.post(path, headers=LOCAL).status_code == 404

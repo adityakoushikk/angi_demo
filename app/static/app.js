@@ -28,10 +28,11 @@ const pages = {
   leads:["Lead inbox","Track incoming Angi leads and their booking emails."],
   emails:["Email outbox","Inspect the introductory email for each request and track delivery attempts."],
   tenants:["Tenants","Each Angi account routes incoming leads to one business."],
-  webhook:["Angi webhook","Connect the public intake endpoint and test a request."],
+  reviews:["Credit review","Compare flagged submissions before requesting credit. No claim is filed automatically."],
+  webhook:["Angi webhook","Share the HTTPS endpoint and sample request. Send the API key privately."],
 };
-const mailLabels = {pending:"Pending",sending:"Sending",accepted:"Accepted",preview:"Preview",failed:"Failed"};
-const mailIcons = {pending:"clock",sending:"refresh",accepted:"check",preview:"eye",failed:"alert"};
+const mailLabels = {pending:"Pending",sending:"Sending",accepted:"Accepted",preview:"Preview",failed:"Failed",suppressed:"Suppressed"};
+const mailIcons = {pending:"clock",sending:"refresh",accepted:"check",preview:"eye",failed:"alert",suppressed:"shield"};
 const badge = status => `<span class="status ${status}">${icon(mailIcons[status])}${mailLabels[status]}</span>`;
 const nameOf = row => row.payload.FirstName+" "+row.payload.LastName;
 const avatar = row => `<span class="avatar color${(row.id + 3) % 6}">${esc((row.payload.FirstName.trim().slice(0,1)+row.payload.LastName.trim().slice(0,1)).toUpperCase())}</span>`;
@@ -81,6 +82,7 @@ function navigate() {
   $("#special").hidden = table;
   $("#search").placeholder = page==="emails" ? "Search messages…" : "Search leads…";
   $("#search").value = $("#tenant").value = $("#status").value = "";
+  $("#status option[value=suppressed]").hidden=page==="emails";
   cursor=0;
   older=false;
   if ($detail.open) $detail.close();
@@ -92,13 +94,16 @@ function render() {
   if (!state) return;
   const rows = visible();
   $("#rail-count").textContent = rows.length;
+  $("#review-count").textContent = rows.filter(r=>r.rebate?.status==="open").length;
+  if (page==="reviews") return renderReviews(rows);
   if (page==="webhook") return renderSetup();
   if (page==="tenants") {
     $("#special").innerHTML = `<section class="card">${state.tenants.map((t,i)=>{
       const count = rows.filter(r=>r.tenant_id===t.id).length;
       return `<button class="tenant-row" data-account="${esc(t.angi_account_id)}">
         <span class="tenant-icon ${["mint","blue","purple"][i%3]}">${icon("building")}</span>
-        <div><strong>${esc(t.name)}</strong><small>Angi account · ${esc(t.angi_account_id)}</small></div>
+        <div><strong>${esc(t.name)}</strong><small>Angi account · ${esc(t.angi_account_id)}</small>
+        <small>${t.service_zips?.length?"Service ZIPs · "+esc(t.service_zips.join(", ")):"All ZIPs"}</small></div>
         <span>${count} lead${count===1?"":"s"}</span>${icon("chevron")}</button>`;
     }).join("")}</section>`;
     return;
@@ -108,7 +113,7 @@ function render() {
   const stats = [
     ["mint","users","Total leads",rows.length],
     ["blue","mail",preview?"Email previews":"Emails accepted",tally(preview?"preview":"accepted")],
-    ["purple","shield","Duplicates blocked",rows.reduce((n,r)=>n+r.duplicate_count,0)],
+    ["purple","shield","Webhook retries",rows.reduce((n,r)=>n+r.duplicate_count,0)],
     ["amber","alert","Needs attention",rows.filter(r=>r.email.status==="failed" || r.email.last_error_code && r.email.status==="pending").length],
   ];
   $("#stats").innerHTML=stats.map(([color,symbol,label,value])=>
@@ -120,6 +125,7 @@ function renderRows(){
   const search = $("#search").value.trim().toLowerCase();
   const tenant = $("#tenant").value, status = $("#status").value;
   const filtered = visible().filter(r=>
+    (page!=="emails" || r.email.status!=="suppressed") &&
     (!tenant || r.angi_account_id===tenant) && (!status || r.email.status===status) &&
     (!search || [nameOf(r),r.email.recipient, r.payload.PhoneNumber, r.payload.Category,r.email.subject,
         r.tenant_name, r.correlation_id,r.angi_account_id,"#"+r.id].join(" ").toLowerCase().includes(search)));
@@ -137,7 +143,7 @@ function renderRows(){
       <h3>${filtering?"No matching results":email?"Your outbox is empty":"Ready for your first lead"}</h3>
       <p>${filtering?"Try a different name, tenant or email status.":"Submit a test lead or send a request to the Angi webhook to see it here."}</p>
       <button class="secondary" id="empty-action">${filtering?"Clear filters":"Test a lead"}</button></div>`;
-    $("#empty-action").onclick = filtering ? clearFilters : compose;
+    $("#empty-action").onclick = filtering ? clearFilters : ()=>compose();
     return;
   }
   $("#rows").innerHTML = `<div class="table-row row-head"><span>${email?"Recipient":"Lead"}</span>
@@ -148,7 +154,7 @@ function renderRows(){
       return `<button class="table-row record" data-id="${r.id}">
         <span class="customer">${avatar(r)}<span><strong>${esc(nameOf(r))}</strong><small>${esc(job.recipient)}</small></span></span>
         <span class="service">${email?job.attempts:esc(p.Category)}<small>${email?esc(job.mode):esc(p.Urgency)}</small></span>
-        <span class="tenant-cell">${esc(r.tenant_name)}</span>${badge(job.status)}
+        <span class="tenant-cell">${esc(r.tenant_name)}${r.rebate?.status==="open"?'<small class="flag">Credit review</small>':""}</span>${badge(job.status)}
         <span class="when">${when(r.received_at)}</span>${icon("chevron")}</button>`;
     }).join("");
   $("#sort").onclick=()=>{older=!older; cursor=0;renderRows();};
@@ -170,62 +176,62 @@ $("#samples").onchange=e=>{
   cursor=0;render();
 };
 
-let activeEndpoint = "";
-async function findTunnel(){
-  if (page !== "webhook" || !$("#endpoint")) return;
-  let url;
-  try {
-    const response = await api("tunnel");
-    url = (await response.json()).url;
-  } catch {url = null}
-  if (page !== "webhook" || !$("#endpoint")) return;
-  activeEndpoint = url || "http://127.0.0.1:8000/api/leads/angi";
-  $("#endpoint").textContent=activeEndpoint;
-  $("#tunnel-note").textContent=url?"Public ngrok endpoint":"Local endpoint";
-  $("#tunnel-instructions").hidden=!!url;
-  $("#command").textContent="./post.sh"+(url?" --ngrok":"")+(state.mode==="preview"?"":" --file your-approved-test-lead.json");
+function reviewReason(row){
+  const info=row.rebate, reasons=[];
+  if(row.original_lead_id) reasons.push("Same "+info.matched_on.join(" and ")+" as #"+row.original_lead_id);
+  if(info.outside_service_zips.length) reasons.push("Outside service area · "+row.payload.PostalAddress.PostalCode);
+  return reasons.join(" · ");
 }
-function renderSetup(){
-  $("#special").innerHTML=`<section class="card setup">
-    <h3 id="tunnel-note">Checking endpoint…</h3>
-    <div class="setup-title"><span class="status accepted">POST</span><code id="endpoint"></code></div>
-    <button id="copy-url" class="secondary">${icon("copy")}Copy URL</button>
-    <button id="copy-key" class="secondary">${icon("copy")}Copy API key</button>
-    <p>Send JSON with the <code>X-API-KEY</code> header. Share the key privately with your tester.</p>
-    <div id="tunnel-instructions" hidden><pre>ngrok http 8000 --inspect=false</pre>
-    <p>Run this in a second terminal to get a public link. Only tunnel port 8000.</p></div>
-    </section>
-    <section class="card setup"><h3>Send a sample request</h3>
-    <p>Run this from the project folder. Repeat the command to check duplicate handling.</p>
-    <pre id="command"></pre>
-    <button id="copy-command" class="secondary">${icon("copy")}Copy command</button></section>
-    <section class="card setup"><h3>Outgoing email</h3><p>${state.mode==="preview"
-      ?'Preview mode saves messages locally. To switch to Gmail, create a <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener noreferrer">Google App Password</a> and run the following command from the project folder.<br><code>./run.sh --gmail --tunnel</code>'
-      :"Live sending via "+(state.gmail?"Gmail":esc(state.mode))+" from "+esc(state.sender)+". Use Test lead to send to an approved inbox."}</p></section>`;
-  findTunnel();
+function renderReviews(rows){
+  const flagged=rows.filter(r=>r.rebate);
+  const list=status=>flagged.filter(r=>r.rebate.status===status).map(r=>
+    `<button class="tenant-row review-row" data-lead="${r.id}">
+      ${avatar(r)}<div><strong>#${r.id} · ${esc(nameOf(r))}</strong>
+      <small>${esc(r.tenant_name)} · ${stamp(r.received_at)}</small>
+      <div class="reason">${esc(reviewReason(r))}</div></div>
+      ${badge(r.email.status)}${icon("chevron")}</button>`).join("");
+  const open=list("open"), reviewed=list("reviewed");
+  $("#special").innerHTML=`<section class="card reviews">
+      <div class="review-intro"><h3>Open reviews</h3>
+      <p>Flag matching contacts at the same business within ${state.repeat_window_days || 45} days and ZIPs outside its service area.</p></div>
+      ${open || `<div class="empty">${icon("shield")}<h3>No open reviews</h3>
+        <p>Open a lead and choose Repeat lead to test a second submission with a new ID.</p>
+        <a href="#leads">Go to Lead inbox</a></div>`}
+    </section>${reviewed?`<section class="card reviews"><div class="review-intro"><h3>Reviewed</h3></div>${reviewed}</section>`:""}`;
 }
-$("#special").onclick=async e=>{
+$("#special").onclick=e=>{
   const t=e.target.closest("[data-account]");
   if(t){
     const account=t.dataset.account;
     history.pushState(null,"","#leads");
     navigate(); $("#tenant").value=account; renderRows();
-    return;
   }
-  const b=e.target.closest("button");
-  if(!b) return;
-  try{
-    if(b.id==="copy-key"){
-      const res=await api("key");
-      if(!res.ok) throw Error();
-      await navigator.clipboard.writeText(await res.text()); toast("API key copied");
-    } else if (b.id==="copy-url") {
-      await navigator.clipboard.writeText(activeEndpoint); toast("Endpoint URL copied");
-    } else {
-      await navigator.clipboard.writeText($("#command").textContent); toast("Command copied");
-    }
-  }catch{toast("Clipboard unavailable. Use your local .env file for the key.")}
+  const lead=e.target.closest("[data-lead]");
+  if(lead) showLead(Number(lead.dataset.lead),page==="reviews"?"review":"lead");
 };
+function outreachDetails(row){
+  const attempt=row.first_outreach_at;
+  if(!attempt) return [["First attempt","No live attempt recorded"]];
+  const accepted=row.email.accepted_at;
+  const label=attempt===accepted?"First evidence":"First attempt";
+  const timing=(attempt-row.received_at)<=86400?"within 24 hours":"after 24 hours";
+  return [[label,stamp(attempt)+" · "+timing],["Accepted",accepted?stamp(accepted):"Unconfirmed"]];
+}
+function reviewDetails(row){
+  const info=row.rebate;
+  const prior=state.leads.find(r=>r.id===row.original_lead_id);
+  const current=info.status==="open";
+  const evidence=r=>fields([["Correlation ID",r.correlation_id],["Received",stamp(r.received_at)],
+    ["Service",r.payload.Category],["Email status",mailLabels[r.email.status]],...outreachDetails(r)]);
+  return `<div class="flag-panel"><strong>${esc(reviewReason(row))}</strong>
+    <p>${prior?`Matched within ${info.window_days} days. No second introduction was queued. `:""}${info.outside_service_zips.length?`Service ZIPs at intake were ${esc(info.outside_service_zips.join(", "))}.`:""}</p></div>
+    <h3>${esc(row.tenant_name)} · #${row.id}</h3>${evidence(row)}
+    ${prior?`<h3>Earlier lead · #${prior.id}</h3>${evidence(prior)}
+      <button class="text-action jump" data-original="${prior.id}">Open earlier lead ${icon("chevron")}</button>`:""}
+    <h3>Credit review</h3>
+    <p>${current?"Check both the job and the contact.":"Reviewed "+stamp(info.reviewed_at)+"."} This only updates your local records. No credit request goes to Angi.</p>
+    <button id="review-action" class="secondary jump">${icon(current?"check":"refresh")}${current?"Mark reviewed":"Reopen review"}</button>`;
+}
 
 function showLead(id, view){
   if (!$detail.open || id!==opened) $("#receipt").hidden=true;
@@ -234,8 +240,8 @@ function showLead(id, view){
   if(!$detail.open) $detail.showModal();
   $(".detail-body").scrollTop=0;
 }
-function showReceipt({message,duplicate}){
-  $("#receipt").textContent="HTTP 200 · "+(duplicate?"Duplicate blocked":"Lead saved")+"\n"+message;
+function showReceipt({message,duplicate,repeat}){
+  $("#receipt").textContent="HTTP 200 · "+(duplicate?"Retry · same job":repeat?"Repeat saved · no second email":"Lead saved")+"\n"+message;
   $("#receipt").hidden=false;
 }
 function fields(list){
@@ -247,19 +253,29 @@ function drawDetail(){
   const p=row.payload, addr=p.PostalAddress, job=row.email;
   $("#job-number").textContent=`Job #${row.id} · ${state.sample_ids.includes(row.id)?"Sample lead":"Angi"}`;
   $("#person").innerHTML=avatar(row)+`<div><h2 id="detail-title">${esc(nameOf(row))}</h2><p>${esc(p.Email)}</p></div>`;
-  $("#replays").textContent=`${row.duplicate_count} duplicate${row.duplicate_count===1?"":"s"} blocked`;
+  $("#replays").textContent=`${row.duplicate_count} retr${row.duplicate_count===1?"y":"ies"}`;
+  $("[data-tab=review]").hidden=!row.rebate;
+  $("#repeat").disabled=!state.repeat_window_days;
+  if(!row.rebate && tab==="review") tab="lead";
   $$("[data-tab]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.tab===tab)));
   let content;
-  if(tab==="lead"){
+  if(tab==="review"){
+    content=reviewDetails(row);
+  }else if(tab==="lead"){
     content = "<h3>Service request</h3>"+fields([
       ["Service",p.Category],["Urgency",p.Urgency],["Phone",p.PhoneNumber],
       ["Address",[addr.AddressFirstLine,addr.AddressSecondLine,addr.City,addr.State,addr.PostalCode].filter(Boolean).join(", ")]
     ])+`<h3>Customer notes</h3><p>${esc(p.Description)}</p><h3>Routing</h3>`+
     fields([["Tenant",row.tenant_name],["Angi account",row.angi_account_id],["Correlation ID",row.correlation_id],["Source",p.Source],["Received",stamp(row.received_at)]])+
-    `<h3>Booking email</h3><button class="secondary" id="see-email">${icon("mail")}View email ${badge(job.status)}</button>`;
+    `<h3>Booking email</h3><button class="secondary" id="see-email">${icon("mail")}Email details ${badge(job.status)}</button>`;
+  } else if(tab==="email" && job.status==="suppressed"){
+    content=`<div class="setup-title">${badge(job.status)}<strong>No second introduction</strong></div>
+      <p class="jump">The same business received a matching contact in the previous ${row.rebate.window_days} days. We saved this request separately and skipped the email.</p>
+      <button class="text-action jump" data-original="${row.original_lead_id}">Open earlier lead #${row.original_lead_id} ${icon("chevron")}</button>`;
   } else if(tab==="email"){
     const tracking = [["Mode",job.mode],["Attempts",job.attempts]];
-    if(job.accepted_at) tracking.push(["Accepted",stamp(job.accepted_at)]);
+    if(row.first_outreach_at) tracking.push(...outreachDetails(row));
+    else if(job.accepted_at) tracking.push(["Accepted",stamp(job.accepted_at)]);
     if(job.provider_id) tracking.push(["Message ID",job.provider_id]);
     if(job.next_attempt_at) tracking.push(["Next attempt",stamp(job.next_attempt_at)]);
     if(job.last_error_code) tracking.push(["Last error",job.last_error_code]);
@@ -271,8 +287,24 @@ function drawDetail(){
   }else{
     content=`<h3>Original Angi payload</h3><pre>${esc(JSON.stringify(p,null,2))}</pre>`;
   }
+  if(row.rebate && ["lead","email"].includes(tab)){
+    content=`<button id="see-review" class="flag-panel">${icon("shield")}<span>Credit review · ${esc(reviewReason(row))}</span>${icon("chevron")}</button>`+content;
+  }
   $("#detail-body").innerHTML=content;
   if($("#see-email")) $("#see-email").onclick=()=>showLead(opened,"email");
+  if($("#see-review")) $("#see-review").onclick=()=>showLead(opened,"review");
+  if($("[data-original]")) $("[data-original]").onclick=()=>showLead(row.original_lead_id,"lead");
+  if($("#review-action")) $("#review-action").onclick=async event=>{
+    const action=row.rebate.status==="open"?"reviewed":"open";
+    const button=event.currentTarget;
+    button.disabled=true;
+    try{
+      const res=await api(`reviews/${row.id}/${action}`,{method:"POST"});
+      if(!res.ok) throw Error();
+      await refresh();
+    }catch{button.textContent="Update failed. Try again."}
+    finally{button.disabled=false}
+  };
 }
 $$("[data-tab]").forEach(b=>b.onclick=()=>showLead(opened,b.dataset.tab));
 $$("[data-close]").forEach(b=>b.onclick=()=>b.closest("dialog").close());
@@ -280,33 +312,70 @@ $$("[data-close]").forEach(b=>b.onclick=()=>b.closest("dialog").close());
   const r=el.getBoundingClientRect();
   if(e.target===el && (e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom)) el.close();
 }));
-function compose(){
-  const form=$("#compose"), p=state.fixture, preview=state.mode==="preview";
+function compose(source=null){
+  const form=$("#compose"), p=source || state.fixture, preview=state.mode==="preview";
+  $("#composer-title").textContent=source?"Repeat lead with a new ID":"Test an Angi lead";
   $("#test-tenant").innerHTML=state.tenants.map(t=>`<option value="${esc(t.angi_account_id)}">${esc(t.name)} · ${esc(t.angi_account_id)}</option>`).join("");
-  for(const [key,value] of Object.entries({...p,...p.PostalAddress})){
-    if(form.elements.namedItem(key)) form.elements.namedItem(key).value=value;
+  form.reset();
+  for(const input of form.querySelectorAll("[name]")){
+    input.value=p.PostalAddress[input.name] ?? p[input.name] ?? "";
   }
-  $("#test-tenant").value=$("#tenant").value || p.ALAccountId;
+  $("#test-tenant").value=source?p.ALAccountId:$("#tenant").value || p.ALAccountId;
   if(!$("#test-tenant").value) $("#test-tenant").selectedIndex=0;
-  updateService();
-  form.elements.CorrelationId.value=crypto.randomUUID();
-  if(!preview) form.elements.Email.value=state.gmail && !state.sender.includes("<") ? state.sender : "";
-  $("#mode-help").textContent=preview?"This runs the Angi webhook and saves a local email preview.":"Live mode sends a real email. Use an approved test recipient.";
-  $("#submit").textContent=preview?"Submit test lead":"Submit and send email";
+  const id=crypto.randomUUID();
+  form.elements.CorrelationId.value=id;
+  const tag=id.slice(0,8);
+  let help="Keep this phone and email to simulate a second submission. The request ID has changed.";
+  if(!source){
+    updateService();
+    form.elements.FirstName.value="Jamie";
+    form.elements.LastName.value="Rivera";
+    form.elements.PhoneNumber.value=freshPhone();
+    const gmail=state.gmail && /^[^@+<>\s]+@gmail\.com$/i.test(state.sender);
+    form.elements.Email.value=preview?`jamie+${tag}@example.com`
+      :gmail?state.sender.replace("@",`+angi-${tag}@`):"";
+    help=gmail?"This +tag delivers to your own Gmail inbox. Each test gets a fresh tag and phone."
+      :"A fresh phone and email keep this test separate from earlier leads.";
+  }
+  $("#contact-help").textContent=help;
+  $("#mode-help").textContent=preview?"This uses the Angi webhook and saves a local preview.":"Live mode can send real email. Use an approved recipient.";
   $("#advanced").open=false;
   $("#form-error").hidden=true;
+  updateHint();
   $composer.showModal();
   $(".form-body").scrollTop=0;
 }
+function serviceFor(account){
+  return ({"123456":["House Cleaning","I need my apartment cleaned before moving out."],
+    "789012":["Kitchen Sink Repair","The faucet in my kitchen is leaking."],
+    "345678":["HVAC Maintenance","I would like an annual service appointment."]})[account];
+}
 function updateService(){
-  const form=$("#compose");
-  const category={"123456":["House Cleaning","I'd like to schedule a recurring house cleaning."],
-    "789012":["Plumbing Repair","The faucet in my kitchen is leaking."],
-    "345678":["HVAC Maintenance","I would like an annual service appointment."]}[$("#test-tenant").value];
+  const form=$("#compose"), category=serviceFor($("#test-tenant").value);
   if(category) [form.elements.Category.value,form.elements.Description.value]=category;
 }
-$("#add").onclick=compose;
-$("#test-tenant").onchange=updateService;
+function possibleRepeat(){
+  const data=$("#compose").elements;
+  const phone=value=>value.replace(/\D/g,"").replace(/^1(?=\d{10}$)/,"");
+  const email=value=>value.trim().toLowerCase();
+  const normalized=phone(data.PhoneNumber.value);
+  return state.leads.some(r=>r.angi_account_id===data.ALAccountId.value &&
+    r.received_at >= Date.now()/1000-state.repeat_window_days*86400 &&
+    (normalized && normalized===phone(r.payload.PhoneNumber) || email(data.Email.value)===email(r.payload.Email)));
+}
+function updateHint(){
+  const repeat=possibleRepeat();
+  $("#match-hint").hidden=!repeat;
+  $("#match-hint").textContent="Recent match at this business. A new ID will save a separate lead for review and skip the intro.";
+  $("#submit").textContent=repeat?"Submit for review":state.mode==="preview"?"Submit test lead":"Submit and send email";
+}
+$("#compose").oninput=updateHint;
+$("#add").onclick=()=>compose();
+$("#repeat").onclick=()=>{
+  const p=state.leads.find(r=>r.id===opened)?.payload;
+  if(p){$detail.close();compose(p)}
+};
+$("#test-tenant").onchange=()=>{updateService();updateHint()};
 $("#compose").addEventListener("invalid",e=>{if(e.target.closest("details")) $("#advanced").open=true},true);
 async function simulate(payload){
   const response=await api("simulate",{method:"POST",headers:{"Content-Type":"application/json","X-Confirm-Send":state.mode==="preview"?"no":"yes"},body:JSON.stringify(payload)});
@@ -316,14 +385,17 @@ async function simulate(payload){
   }
   const id=Number(response.headers.get("X-Lead-Id"));
   const duplicate=response.headers.get("X-Lead-Duplicate")==="true";
+  const repeat=response.headers.get("X-Lead-Repeat")==="true";
   const message=await response.text();
   await refresh();
-  return {id,duplicate,message};
+  return {id,duplicate,repeat,message};
 }
 $("#compose").onsubmit=async e=>{
   e.preventDefault();
   const data=Object.fromEntries(new FormData(e.target));
-  if(state.mode!=="preview" && !confirm("Send a real booking email to "+data.Email+"?")) return;
+  if(state.mode!=="preview" && !confirm(possibleRepeat()
+    ?"Likely repeat. If the server finds no match, it will email "+data.Email+". Continue?"
+    :"Send a real booking email to "+data.Email+"?")) return;
   const address={};
   for(const key of Object.keys(state.fixture.PostalAddress)){
     address[key]=data[key]; delete data[key];
@@ -372,6 +444,7 @@ async function refresh(manual=false){
       clearFilters();
     }
     $("#offline").hidden=true;
+    $("#upgrade").hidden=!!state.repeat_window_days;
     $("#connection").classList.add("online");
     $("#link-text").textContent="Connected";
     $("#add").disabled=false;

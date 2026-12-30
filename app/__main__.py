@@ -40,10 +40,18 @@ def configure(demo):
     if not tenants or len({t["angi_account_id"] for t in tenants}) != len(tenants):
         raise ValueError("Supply at least one tenant with a unique Angi account ID.")
     for t in tenants:
+        zips = t.get("service_zips", [])
+        if not isinstance(zips, list) or not all(
+            isinstance(z, str) and len(z) == 5 and z.isascii() and z.isdigit() for z in zips
+        ):
+            raise ValueError("service_zips must be a list of five-digit ZIP strings.")
         t["reply_to"] = t.get("reply_to") or os.getenv("EMAIL_REPLY_TO", "").strip()
         if t["reply_to"]:
             validate_email(t["reply_to"], check_deliverability=False)
-    db = Database(ROOT / "data" / ("demo.sqlite3" if demo else "leads.sqlite3"))
+    days = os.getenv("REPEAT_WINDOW_DAYS", "45")
+    if not days.isdecimal():
+        raise ValueError("REPEAT_WINDOW_DAYS must be a positive integer.")
+    db = Database(ROOT / "data" / ("demo.sqlite3" if demo else "leads.sqlite3"), duplicate_days=int(days))
     db.initialize(tenants)
     samples = seed_examples(db, mail) if demo else []
     public = create_public_app(db, key, mail)

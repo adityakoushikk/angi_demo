@@ -44,7 +44,11 @@ except (OSError, ValueError, httpx.HTTPError) as exc:
 print("HTTP", result.status_code)
 print(result.text[:500])
 if result.headers.get("X-Lead-Duplicate") == "true":
-    print("Duplicate recognized. The original email job is unchanged.")
+    print("Same submission received again. No new lead or email.")
+elif result.headers.get("X-Lead-Repeat") == "true":
+    print("New submission from a recent contact. See Credit review. No second email.")
+elif result.headers.get("X-Credit-Review") == "true":
+    print("Lead saved and introduction queued. Check the service area in Credit review.")
 elif result.status_code == 200 and result.headers.get("X-Lead-Id"):
     print("Lead saved. Check the dashboard for email status.")
 else:
