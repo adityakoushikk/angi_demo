@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+*.sqlite*
+*.db
+*.db-*
+data/
+.DS_Store
+
+/netic-angi.zip
+
+# Keep local interview notes out of commits
+/README.md

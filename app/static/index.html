@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Lead inbox · Netic</title>
+  <link rel="icon" href="/static/mark.svg">
+  <link rel="stylesheet" href="/static/style.css">
+  <script defer src="/static/app.js"></script>
+</head>
+<body>
+  <aside id="rail">
+    <div class="brand"><img src="/static/mark.svg" alt="" width="34" height="34">netic</div>
+    <div class="rail-label">Workspace</div>
+    <nav aria-label="Workspace">
+      <a href="#leads" data-nav="leads"><i data-icon="inbox"></i>Lead inbox<span id="rail-count"></span></a>
+      <a href="#emails" data-nav="emails"><i data-icon="mail"></i>Email outbox</a>
+      <a href="#tenants" data-nav="tenants"><i data-icon="building"></i>Tenants</a>
+    </nav>
+    <div class="rail-label">Integration</div>
+    <nav aria-label="Integration">
+      <a href="#webhook" data-nav="webhook"><i data-icon="webhook"></i>Angi webhook</a>
+    </nav>
+    <div class="rail-foot">
+      <div id="sample-box" hidden>
+        <label class="switchline">Show sample leads<input id="samples" type="checkbox" checked></label>
+      </div>
+      <div class="mail-mode"><i data-icon="monitor"></i><div><strong id="mode-name">Local workspace</strong><span id="mode-text">Connecting…</span></div></div>
+    </div>
+  </aside>
+  <button id="scrim" aria-label="Close navigation" hidden></button>
+  <main>
+    <header>
+      <button class="icon-button" id="menu" aria-label="Toggle navigation"><i data-icon="panel"></i></button>
+      <div class="crumb">Workspace <i data-icon="chevron"></i></div><span id="where">Lead inbox</span>
+      <div id="connection"><span class="dot"></span><span id="link-text">Connecting</span></div>
+      <button id="reload" class="icon-button" title="Refresh now" aria-label="Refresh now"><i data-icon="refresh"></i></button>
+    </header>
+    <div class="content">
+      <div id="offline" role="alert" hidden>Dashboard disconnected. Start the local server to reconnect.</div>
+      <div class="page-title">
+        <div><h1 id="title">Lead inbox</h1><p id="subtitle">Track Angi requests and their booking emails.</p></div>
+        <button class="primary" id="add" disabled><i data-icon="plus"></i>Test lead</button>
+      </div>
+      <section id="stats" aria-label="Overview"></section>
+      <div id="special"></div>
+      <section id="list" class="card">
+        <div class="toolbar">
+          <label class="search"><i data-icon="search"></i><input id="search" type="search" placeholder="Search leads…" aria-label="Search leads"></label>
+          <label class="select"><i data-icon="building"></i><select id="tenant" aria-label="Filter by tenant"><option value="">All tenants</option></select><i data-icon="down"></i></label>
+          <label class="select"><i data-icon="filter"></i><select id="status" aria-label="Filter by email status">
+            <option value="">All statuses</option><option value="preview">Preview</option><option value="pending">Pending</option>
+            <option value="sending">Sending</option><option value="accepted">Accepted</option><option value="failed">Failed</option>
+          </select><i data-icon="down"></i></label>
+        </div>
+        <div id="rows" aria-label="Lead records"></div>
+        <div class="pagination">
+          <span id="total">Loading leads…</span>
+          <div><button class="icon-button" id="prev" aria-label="Previous page" disabled><i data-icon="left"></i></button>
+          <button class="icon-button" id="next" aria-label="Next page" disabled><i data-icon="chevron"></i></button></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="details" aria-labelledby="detail-title">
+    <div class="dialog-top"><span id="job-number"></span><button class="icon-button" data-close aria-label="Close lead"><i data-icon="close"></i></button></div>
+    <div class="person" id="person"></div>
+    <pre id="receipt" role="status" hidden></pre>
+    <div class="tabs">
+      <button data-tab="lead">Lead details</button><button data-tab="email">Email</button><button data-tab="json">Raw JSON</button>
+    </div>
+    <div class="detail-body" id="detail-body"></div>
+    <div class="dialog-bottom"><span id="replays"></span><button id="replay" class="secondary"><i data-icon="refresh"></i>Replay request</button></div>
+  </dialog>
+
+  <dialog id="composer" aria-labelledby="composer-title">
+    <div class="dialog-top"><h2 id="composer-title">Test an Angi lead</h2><button class="icon-button" data-close aria-label="Close test form"><i data-icon="close"></i></button></div>
+    <form id="compose">
+      <div class="form-body">
+        <p id="mode-help"></p>
+        <div class="fields">
+          <label>First name<input name="FirstName" required maxlength="120"></label>
+          <label>Last name<input name="LastName" required maxlength="120"></label>
+          <label class="wide">Email address<input name="Email" required type="email"></label>
+          <label class="wide">Angi account<select id="test-tenant" name="ALAccountId"></select></label>
+          <label>Service<input name="Category" required maxlength="120"></label>
+          <label>Urgency<input name="Urgency" required maxlength="120"></label>
+          <label class="wide">Customer notes<textarea name="Description" required rows="2"></textarea></label>
+        </div>
+        <details id="advanced">
+          <summary>Address, phone and request ID</summary>
+          <div class="fields">
+            <label>Phone<input name="PhoneNumber" required></label>
+            <label>Source<input name="Source" required></label>
+            <label>Address<input name="AddressFirstLine" required></label>
+            <label>Unit<input name="AddressSecondLine"></label>
+            <label>City<input name="City" required></label>
+            <label>State<input name="State" required></label>
+            <label>Postal code<input name="PostalCode" required></label>
+            <label class="wide">Correlation ID<input name="CorrelationId" required maxlength="128"></label>
+          </div>
+        </details>
+        <p id="form-error" role="alert" hidden></p>
+      </div>
+      <div class="dialog-bottom"><button data-close class="secondary" type="button">Cancel</button><button type="submit" id="submit" class="primary">Submit test lead</button></div>
+    </form>
+  </dialog>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

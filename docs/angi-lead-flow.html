@@ -1,0 +1,188 @@
+<div id="angi-lead-flow">
+  <style>
+    #angi-lead-flow {
+      --a:var(--viz-series-1,LinkText);
+      --b:var(--viz-series-2,VisitedText);
+      --paper:var(--background,Canvas);
+      --ink:var(--foreground,CanvasText);
+      --edge:color-mix(in srgb,var(--ink) 53%,var(--paper));
+      --light:color-mix(in srgb,var(--ink) 9%,var(--paper));
+      --rule:color-mix(in srgb,var(--ink) 24%,var(--paper));
+      color:var(--ink);
+      container-type:inline-size;
+    }
+    #angi-lead-flow .scene {position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));row-gap:65px;margin:18px 0 8px}
+    #angi-lead-flow .connections {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+    #angi-lead-flow .stage {display:grid;grid-template-rows:78px auto;align-content:start;text-align:center;align-items:center;gap:7px;min-width:0}
+    #angi-lead-flow .stage svg {display:block;margin:auto;width:102px;height:76px;color:var(--a);fill:var(--paper);stroke:var(--edge);stroke-linejoin:round;stroke-linecap:round;stroke-width:1.05}
+    #angi-lead-flow .send svg {color:var(--b)}
+    #angi-lead-flow .stage.muted svg {color:var(--edge)}
+    #angi-lead-flow .stage .tint {fill:color-mix(in srgb,currentColor 14%,var(--paper))}
+    #angi-lead-flow .stage .ink {stroke:currentColor;stroke-width:2;fill:none}
+    #angi-lead-flow .stage .side {fill:var(--light)}
+    #angi-lead-flow .stage .rule {fill:none;stroke:var(--rule)}
+    #angi-lead-flow .label {padding:0 4px;line-height:1.4;overflow-wrap:anywhere}
+    #angi-lead-flow .label strong {display:block;font-weight:500}
+    #angi-lead-flow .label span {display:block;font-size:12px;margin-top:2px}
+    #angi-lead-flow .result {min-height:2.6em;margin-top:10px;line-height:1.45}
+    @container (max-width: 549px) {
+      #angi-lead-flow .scene {grid-template-columns:1fr;row-gap:24px;margin-top:12px}
+      #angi-lead-flow .stage {grid-template-columns:102px 1fr;grid-template-rows:auto;text-align:left;min-height:60px}
+      #angi-lead-flow .stage svg {width:82px;height:60px}
+      #angi-lead-flow .stage:nth-of-type(n+4) {padding-left:24px}
+    }
+  </style>
+  <div class="viz-controls" role="group" aria-label="Webhook scenario">
+    <button type="button" class="btn" data-case="new" aria-pressed="true">New lead</button>
+    <button type="button" class="btn" data-case="duplicate" aria-pressed="false">Angi retry</button>
+    <button type="button" class="btn" data-case="unknown" aria-pressed="false">Unknown tenant</button>
+    <button type="button" class="btn" data-case="delay" aria-pressed="false">Email outage</button>
+  </div>
+  <div class="scene" aria-label="Angi lead processing flow">
+    <svg class="connections" aria-hidden="true" fill="none" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+      <path id="angi-request" stroke="var(--a)"></path>
+      <path id="angi-ack" stroke="var(--a)"></path>
+      <path id="angi-mail" stroke="var(--b)"></path>
+    </svg>
+    <div class="stage">
+      <svg viewBox="0 0 102 76" aria-hidden="true">
+        <g transform="matrix(1 .23 -.49 .72 39 4)">
+          <path class="side" d="M0 72H54l2 3H2ZM54 0l2 3v72l-2-3Z"/>
+          <path d="M0 0H54V72H0Z"/>
+          <path class="tint" d="M6 7H48V21H6Z" stroke="none"/>
+          <path class="ink" d="M11 14h18M11 30h11M11 44h18"/>
+          <path class="rule" d="M10 36h34M10 50h34M10 59h24"/>
+        </g>
+      </svg>
+      <div class="label"><strong>Angi via ngrok</strong><span>POST · Account 123456</span></div>
+    </div>
+    <div class="stage">
+      <svg viewBox="0 0 102 76" aria-hidden="true">
+        <path class="side" d="M10 23l57 14v30L10 53Z"/>
+        <path d="M67 37l25-14v30L67 67Z"/>
+        <path d="M10 23L35 9l57 14-25 14Z"/>
+        <path class="tint" d="M30 22l11-6 32 8-11 6Z"/>
+        <path class="rule" d="M10 33l57 14 25-14M10 43l57 14 25-14"/>
+        <path class="ink" d="M17 30l13 3m-13 7 13 3m-13 7 13 3"/>
+        <path class="ink" d="M55 39h1m-1 10h1m-1 10h1"/>
+      </svg>
+      <div class="label"><strong>FastAPI</strong><span>Check key and fields</span></div>
+    </div>
+    <div class="stage">
+      <svg viewBox="0 0 102 76" aria-hidden="true">
+        <path class="side" d="M19 18v39a32 11 0 0 0 64 0V18Z"/>
+        <path class="tint" d="M19 30a32 11 0 0 0 64 0v14a32 11 0 0 1-64 0Z"/>
+        <ellipse cx="51" cy="18" rx="32" ry="11"/>
+        <path class="ink" d="M32 34l8 2m-8 12 8 2m-8 12 8 2"/>
+        <ellipse class="rule" cx="51" cy="18" rx="21" ry="6"/>
+      </svg>
+      <div class="label"><strong>SQLite · Sparkle Cleaning</strong><span>Commit lead + pending email</span></div>
+    </div>
+    <div class="stage">
+      <svg viewBox="0 0 102 76" aria-hidden="true">
+        <path class="side" d="M30 6h46v57l-4 4-6-4-6 4-6-4-6 4-6-4-6 4-6-4Z"/>
+        <path d="M26 9h46v57l-4 4-6-4-6 4-6-4-6 4-6-4-6 4-6-4Z"/>
+        <path class="rule" d="M35 44h28M35 51h28M35 58h16"/>
+        <circle class="tint" cx="49" cy="26" r="11" stroke="none"/>
+        <path id="angi-mark" class="ink" d="M43 26l4 4 8-9"/>
+      </svg>
+      <div class="label"><strong>Reply to Angi</strong><span>HTTP 200 · Job 42</span></div>
+    </div>
+    <div class="stage send">
+      <svg viewBox="0 0 102 76" aria-hidden="true">
+        <g transform="matrix(1 .2 -.4 .84 25 7)">
+          <path class="side" d="M0 47H67l2 3H2ZM67 0l2 3v47l-2-3Z"/>
+          <path d="M0 0H67V47H0Z"/>
+          <path class="rule" d="M0 47l29-27M67 47L38 20"/>
+          <path class="tint" d="M0 0l33.5 29L67 0Z"/>
+        </g>
+        <circle cx="75" cy="55" r="13"/>
+        <path class="ink" d="M75 47v8l6 3"/>
+      </svg>
+      <div class="label"><strong>Background sender</strong><span>Send through email provider</span></div>
+    </div>
+    <div class="stage send">
+      <svg viewBox="0 0 102 76" aria-hidden="true">
+        <path class="side" d="M12 47l16-30h46l16 30v17H12Z"/>
+        <path d="M25 11h52v43H25Z"/>
+        <path class="tint" d="M25 11l26 22 26-22Z"/>
+        <path class="rule" d="M26 51l19-22m31 22L57 29"/>
+        <path d="M12 47h25l5 7h18l5-7h25v17H12Z"/>
+        <path class="ink" d="M44 59h14"/>
+      </svg>
+      <div class="label"><strong>Bob’s inbox</strong><span>Request two appointment times</span></div>
+    </div>
+  </div>
+  <hr>
+  <div class="result" aria-live="polite">Sparkle Cleaning gets one lead. Angi receives the job number as soon as the database commits.</div>
+</div>
+<script>
+(() => {
+  const root = document.getElementById('angi-lead-flow')
+  const scene = root.querySelector('.scene')
+  const stages = Array.from(root.querySelectorAll('.stage'))
+  const actions = root.querySelectorAll('button[data-case]')
+  const mailPath = root.querySelector('#angi-mail')
+  const cases = {
+    new: ['POST · Account 123456','SQLite · Sparkle Cleaning','Commit lead + pending email','HTTP 200 · Job 42','Send through email provider','Request two appointment times','Sparkle Cleaning gets one lead. Angi receives the job number as soon as the database commits.'],
+    duplicate: ['Same account and request ID','SQLite · Sparkle Cleaning','Find existing job 42','HTTP 200 · Job 42','No new email queued','No duplicate message','The original email job keeps its status. Replaying the webhook never creates another one.'],
+    unknown: ['POST · Account 999999','SQLite · No match','No lead saved','HTTP 422 · Unknown account','No email queued','No message','Fix the account mapping before replaying. The system never guesses which business should reply.'],
+    delay: ['POST · Account 123456','SQLite · Sparkle Cleaning','Commit lead + pending email','HTTP 200 · Job 42','Provider timeout · Retry later','Delivery pending','The sender retries the same email using the same provider key. Angi has already received its receipt.']
+  }
+  let current = 'new'
+  function connect() {
+    const area = scene.getBoundingClientRect()
+    if (!area.width) return
+    const geo = stages.map(el => {
+      const r = el.querySelector('svg').getBoundingClientRect()
+      return {x:r.left+r.width/2-area.left,y:r.top+r.height/2-area.top,
+        bottom:el.getBoundingClientRect().bottom-area.top}
+    })
+    const [a,b,c,d,e,f] = geo
+    const compact = Math.abs(a.x-b.x) < 1
+    const h = (x1,x2,y) => 'M'+x1+' '+y+'H'+x2+'m-6 -4l6 4-6 4'
+    const v = (x,y1,y2) => 'M'+x+' '+y1+'V'+y2+'m-4 -6l4 6 4-6'
+    let entry,reply,mail
+    if (compact) {
+      entry = v(a.x,a.y+31,b.y-31)+v(b.x,b.y+31,c.y-31)
+      const rail = 13
+      const branch = p => 'M'+rail+' '+p.y+'H'+(p.x-39)+'m-6 -4l6 4-6 4'
+      reply = 'M'+(c.x-32)+' '+c.y+'H'+rail+'V'+d.y+branch(d)
+      mail = 'M'+rail+' '+d.y+'V'+e.y+branch(e)+v(e.x,e.y+31,f.y-31)
+    } else {
+      entry = h(a.x+48,b.x-51,a.y)+h(b.x+51,c.x-45,b.y)
+      const y = c.bottom+23
+      reply = 'M'+c.x+' '+(c.bottom+7)+'V'+y+'H'+d.x+v(d.x,y,d.y-39)
+      mail = v(e.x,y,e.y-39)+h(e.x+49,f.x-49,e.y)
+    }
+    root.querySelector('#angi-request').setAttribute('d',entry)
+    root.querySelector('#angi-ack').setAttribute('d',reply)
+    mailPath.setAttribute('d',mail)
+  }
+  function show(key) {
+    current = Object.hasOwn(cases,key) ? key : 'new'
+    const val = cases[current]
+    actions.forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.case===current)))
+    const nodes = [0,2,2,3,4,5]
+    nodes.forEach((k,i)=>stages[k].querySelector(i===1?'strong':'span').textContent=val[i])
+    root.querySelector('.result').textContent = val[6]
+    root.querySelector('#angi-mark').setAttribute('d',current==='unknown'?'M44 21l10 10m-10 0 10-10':'M43 26l4 4 8-9')
+    const stop = current==='unknown'||current==='duplicate'
+    mailPath.style.display = stop ? 'none' : ''
+    mailPath.setAttribute('stroke-dasharray',current==='delay'?'4 5':'none')
+    stages[4].classList.toggle('muted',stop)
+    stages[5].classList.toggle('muted',stop || current==='delay')
+    connect()
+  }
+  actions.forEach(btn=>btn.addEventListener('click',()=>{
+    show(btn.dataset.case)
+    window.openai?.setWidgetState?.({modelContent:{scenario:current},privateContent:null})?.catch(()=>{})
+  }))
+  window.addEventListener('openai:set_globals',ev=>{
+    const state=ev.detail?.globals?.widgetState
+    if(state!==undefined) show(state?.modelContent?.scenario)
+  })
+  show(window.openai?.widgetState?.modelContent?.scenario)
+  new ResizeObserver(connect).observe(scene)
+})()
+</script>
