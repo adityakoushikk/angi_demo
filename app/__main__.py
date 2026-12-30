@@ -15,6 +15,7 @@ from email_validator import validate_email
 from .dashboard import ROOT, create_dashboard
 from .db import Database
 from .demo import seed_examples
+from .gmail import prompt_gmail
 from .mailer import MailSettings
 from .main import create_public_app
 from .tunnel import public_base
@@ -81,16 +82,21 @@ async def serve(demo, tunnel):
         print("Webhook     POST http://127.0.0.1:8000/api/leads/angi")
         print("Database   ", path)
         print("Email      ", "local previews only" if mode == "preview" else f"LIVE via {mode}")
-        if not tunnel:
+        existing = await asyncio.to_thread(public_base) if tunnel else None
+        if existing:
+            print("Reusing separate ngrok tunnel", existing + "/api/leads/angi", flush=True)
+        elif not tunnel:
             print("Tunnel      ngrok http 8000 --inspect=false  (separate terminal)", flush=True)
         print("Stop with Ctrl+C or ./run.sh --stop", flush=True)
         tasks = [asyncio.create_task(server.serve(sockets=[sock]))
                  for server, sock in zip(servers, sockets)]
-        if tunnel:
+        if tunnel and not existing:
             try:
                 process = await asyncio.create_subprocess_exec(
                     "ngrok", "http", "8000", "--inspect=false", "--log=stdout", "--log-level=warn",
                     start_new_session=True,
+                    env={key: value for key, value in os.environ.items()
+                         if not key.startswith(("SMTP_", "EMAIL_", "ANGI_", "RESEND_"))},
                 )
                 for _ in range(20):
                     if process.returncode is not None or servers[0].should_exit:
@@ -122,13 +128,16 @@ async def serve(demo, tunnel):
 def run(args):
     # A held lock distinguishes this project's server from a stale PID file.
     os.umask(0o077)
+    if args.gmail:
+        # Verify before touching the running demo. Bad credentials leave it available.
+        prompt_gmail(ROOT / ".env")
     directory = ROOT / "data"
     directory.mkdir(exist_ok=True)
     with (directory / "server.pid").open("a+") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            if not args.stop:
+            if not (args.stop or args.gmail):
                 print("Already running at http://127.0.0.1:8001. Use ./run.sh --stop before switching modes.")
                 return
             lock.seek(0)
@@ -137,7 +146,8 @@ def run(args):
                 os.kill(pid, signal.SIGTERM)
                 fcntl.flock(lock, fcntl.LOCK_EX)
             print("Stopped the local server.")
-            return
+            if args.stop:
+                return
         if args.stop:
             print("The local server is already stopped.")
             return
@@ -149,9 +159,11 @@ def run(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Run the Angi webhook and private lead desk.")
-    parser.add_argument("--demo", action="store_true", help="Use an isolated database of fictional leads in preview mode.")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--gmail", action="store_true", help="Verify Gmail interactively, save settings and start live delivery.")
+    action.add_argument("--demo", action="store_true", help="Use an isolated database of fictional leads in preview mode.")
     parser.add_argument("--tunnel", action="store_true", help="Start ngrok on the webhook port and stop it on exit.")
-    parser.add_argument("--stop", action="store_true", help="Stop the server running in this project.")
+    action.add_argument("--stop", action="store_true", help="Stop the server running in this project.")
     try:
         run(parser.parse_args())
     except ValueError as exc:

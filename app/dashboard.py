@@ -44,7 +44,9 @@ def create_dashboard(db, api_key, mail, public, *, sample_ids=()):
     @app.get("/api/dashboard")
     def state():
         return {"leads": db.list_leads(), "tenants": db.tenants(), "sample_ids": sample_ids,
-                "mode": mail.mode, "sender": mail.sender, "fixture": json.loads(FIXTURE.read_text())}
+                "mode": mail.mode, "sender": mail.sender,
+                "gmail": mail.mode == "smtp" and mail.smtp_host == "smtp.gmail.com",
+                "fixture": json.loads(FIXTURE.read_text())}
 
     @app.get("/api/key")
     def key():

@@ -200,8 +200,8 @@ function renderSetup(){
     <pre id="command"></pre>
     <button id="copy-command" class="secondary">${icon("copy")}Copy command</button></section>
     <section class="card setup"><h3>Outgoing email</h3><p>${state.mode==="preview"
-      ?"Preview mode saves every message locally. No email leaves this computer. To use a real sender, configure Resend or SMTP in .env and restart without --demo."
-      :"Live sending is on via "+esc(state.mode)+". Choose an authorized recipient before testing."}</p></section>`;
+      ?'Preview mode saves messages locally. To switch to Gmail, create a <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener noreferrer">Google App Password</a> and run the following command from the project folder.<br><code>./run.sh --gmail --tunnel</code>'
+      :"Live sending via "+(state.gmail?"Gmail":esc(state.mode))+" from "+esc(state.sender)+". Use Test lead to send to an approved inbox."}</p></section>`;
   findTunnel();
 }
 $("#special").onclick=async e=>{
@@ -290,7 +290,7 @@ function compose(){
   if(!$("#test-tenant").value) $("#test-tenant").selectedIndex=0;
   updateService();
   form.elements.CorrelationId.value=crypto.randomUUID();
-  if(!preview) form.elements.Email.value="";
+  if(!preview) form.elements.Email.value=state.gmail && !state.sender.includes("<") ? state.sender : "";
   $("#mode-help").textContent=preview?"This runs the Angi webhook and saves a local email preview.":"Live mode sends a real email. Use an approved test recipient.";
   $("#submit").textContent=preview?"Submit test lead":"Submit and send email";
   $("#advanced").open=false;
@@ -309,7 +309,7 @@ $("#add").onclick=compose;
 $("#test-tenant").onchange=updateService;
 $("#compose").addEventListener("invalid",e=>{if(e.target.closest("details")) $("#advanced").open=true},true);
 async function simulate(payload){
-  const response=await api("simulate",{method:"POST",headers:{"Content-Type":"application/json","X-Confirm-Send":"yes"},body:JSON.stringify(payload)});
+  const response=await api("simulate",{method:"POST",headers:{"Content-Type":"application/json","X-Confirm-Send":state.mode==="preview"?"no":"yes"},body:JSON.stringify(payload)});
   if(!response.ok){
     const problem=await response.json().catch(()=>({}));
     throw Error(problem.detail || "Could not reach the local webhook.");
@@ -366,6 +366,11 @@ async function refresh(manual=false){
     if(serial!==requestId) return;
     const previous=state;
     state=JSON.parse(data);
+    if(previous && (previous.mode!==state.mode || previous.sender!==state.sender)){
+      $composer.close();
+      $detail.close();
+      clearFilters();
+    }
     $("#offline").hidden=true;
     $("#connection").classList.add("online");
     $("#link-text").textContent="Connected";
@@ -374,7 +379,7 @@ async function refresh(manual=false){
       last=data;
       $("#sample-box").hidden=!state.sample_ids.length;
       $("#samples").checked=samples;
-      $("#mode-name").textContent=state.mode==="preview"?"Preview mode":"Live · "+state.mode;
+      $("#mode-name").textContent=state.mode==="preview"?"Preview mode":"Live · "+(state.gmail?"Gmail":state.mode);
       $("#mode-text").textContent=state.mode==="preview"?"Emails stay local":"Real email enabled";
       if(JSON.stringify(previous?.tenants)!==JSON.stringify(state.tenants)){
         $("#tenant").innerHTML='<option value="">All tenants</option>'+state.tenants.map(t=>`<option value="${esc(t.angi_account_id)}">${esc(t.name)}</option>`).join("");

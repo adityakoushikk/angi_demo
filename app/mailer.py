@@ -6,11 +6,12 @@ import re
 import smtplib
 import ssl
 import time
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from email.message import EmailMessage
 from email.utils import formatdate, parsedate_to_datetime
 
+import certifi
 import httpx
 from email_validator import validate_email
 
@@ -182,32 +183,48 @@ def _smtp(settings, job, sender, recipient):
     message["Message-ID"] = f"<angi-intro-{job['id']}@{sender.rsplit('@', 1)[1]}>"
     message.set_content(job["body"])
 
+    with smtp_session(settings) as client:
+        try:
+            client.send_message(message, from_addr=sender, to_addrs=[recipient])
+        except smtplib.SMTPRecipientsRefused as exc:
+            status, _ = exc.recipients[recipient]
+            raise DeliveryError(f"smtp_{status}", 400 <= status < 500) from None
+        except smtplib.SMTPResponseException:
+            raise  # Explicit rejection. The session maps it by status code.
+        except OSError:
+            # SMTP cannot tell us whether a disconnect after DATA means acceptance.
+            raise DeliveryError("smtp_outcome_unknown") from None
+        return str(message["Message-ID"])
+
+
+def check_smtp(settings: MailSettings) -> None:
+    """Authenticate, then close without submitting any email."""
+    if settings.mode != "smtp":
+        raise ValueError("SMTP settings required")
+    with smtp_session(settings):
+        pass
+
+
+@contextmanager
+def smtp_session(settings: MailSettings):
     client = None
-    submitting = False
     try:
         context = ssl.create_default_context()
+        # Some macOS Python builds ship without default CA roots.
+        context.load_verify_locations(cafile=certifi.where())
         if settings.smtp_security == "ssl":
             client = smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, timeout=10, context=context)
         else:
             client = smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10)
             client.starttls(context=context)
         client.login(settings.smtp_username, settings.smtp_password)
-        submitting = True
-        client.send_message(message, from_addr=sender, to_addrs=[recipient])
-        return str(message["Message-ID"])
-    except smtplib.SMTPRecipientsRefused as exc:
-        status, _ = exc.recipients[recipient]
-        raise DeliveryError(f"smtp_{status}", 400 <= status < 500) from None
+        yield client
     except smtplib.SMTPResponseException as exc:
         status = exc.smtp_code
         raise DeliveryError(f"smtp_{status}", 400 <= status < 500) from None
     except (ssl.SSLCertVerificationError, smtplib.SMTPNotSupportedError, UnicodeError):
         raise DeliveryError("smtp_configuration") from None
     except OSError:
-        # A disconnect after DATA may mean the server accepted the email.
-        # SMTP has no general idempotency mechanism. Require manual review.
-        if submitting:
-            raise DeliveryError("smtp_outcome_unknown") from None
         raise DeliveryError("smtp_network", retryable=True) from None
     finally:
         if client is not None:

@@ -94,6 +94,24 @@ Only tunnel port 8000. Port 8001 exposes local contact data and configuration. T
 
 ## Optional live email
 
+### Gmail setup
+
+1. With [2-Step Verification enabled](https://support.google.com/accounts/answer/185833), create a [Google App Password](https://myaccount.google.com/apppasswords) for the sending account. Some managed accounts restrict this option.
+2. Run the command below from the project directory in a private terminal. Enter the full Gmail address, then paste the 16-character App Password at the hidden prompt. Spaces between groups are fine. Keep your normal Google password out of this setup.
+3. The launcher verifies the login over [Gmail STARTTLS on port 587](https://developers.google.com/workspace/gmail/imap/imap-smtp). A failed login leaves the current configuration and running demo unchanged. A successful login saves the sender and App Password as plaintext in the owner-only, Git-ignored `.env`, preserves the webhook key and restarts the service in live mode. Setup itself sends no test message.
+
+```sh
+./run.sh --gmail --tunnel
+```
+
+**Check delivery.** Refresh [the dashboard](http://127.0.0.1:8001). Confirm **Live · Gmail** in the sidebar. The live inbox uses `data/leads.sqlite3`, separate from the nine sample leads. Select **Test lead**, verify your own address is the recipient, submit and confirm. Look for the booking invitation in your Gmail inbox. A new authenticated webhook sends to its `Email` address automatically, so use only approved addresses for live tests.
+
+**Restart** with `./run.sh --tunnel` to reuse the saved Gmail configuration. The launcher reuses an existing local tunnel to port 8000 if one is available. A separately started ngrok process must be stopped separately.
+
+**Return to preview** with `./run.sh --stop`, then set `MAIL_MODE=preview` in `.env`, clear `SMTP_PASSWORD` and run `./run.sh --demo`. Revoke the App Password in Google when finished. Never share `.env` or the App Password with a tester.
+
+### Other providers
+
 Stop the service, keep the generated key, and edit the ignored `.env` file using [the example settings](.env.example). Use an authorized sender and a recipient who has agreed to receive the test.
 
 | Provider | Settings |
