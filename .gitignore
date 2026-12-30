@@ -15,3 +15,5 @@ data/
 
 # Keep local interview notes out of commits
 /README.local.md
+/DEMO.md
+/docs/angi-demo-guide.pdf

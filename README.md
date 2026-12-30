@@ -2,9 +2,7 @@
 
 This service routes each Angi lead to a business and stores the request in SQLite. It queues a personalized booking email for a new contact. If the same business recently received a lead with the same phone or email, the app saves the new request for review and skips a second introduction.
 
-**Preview mode is the default.** You can test the complete intake flow without an Angi account or email credentials. No email leaves the machine in preview mode. See the [demo walkthrough](DEMO.md) to practice using **Test lead** and then hand off the curl test.
-
-[Printable demo guide](docs/angi-demo-guide.pdf) · [Design choices and edge cases](DEMO.md#design-choices-and-edge-cases) · [Proposed LLM personalization](DEMO.md#personalization-and-business-impact)
+**Preview mode is the default.** You can test the complete intake flow without an Angi account or email credentials. No email leaves the machine in preview mode.
 
 ## Choose how to test
 

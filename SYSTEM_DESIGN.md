@@ -4,7 +4,7 @@ The app routes a request to the right business, records each distinct submission
 
 Run `./run.sh --demo --tunnel` from this folder on macOS with Python 3.12 and ngrok configured. Open [the local dashboard](http://127.0.0.1:8001) and use `./post.sh --ngrok` in another terminal. Demo mode saves email previews locally. Stop with `./run.sh --stop`.
 
-[Demo walkthrough](DEMO.md) · [Example request](fixtures/lead.json) · [Tenant configuration](fixtures/tenants.json)
+[Setup and testing](README.md) · [Example request](fixtures/lead.json) · [Tenant configuration](fixtures/tenants.json)
 
 ## Follow one request
 
