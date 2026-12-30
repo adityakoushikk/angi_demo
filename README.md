@@ -4,6 +4,8 @@ This service routes each Angi lead to a business and stores the request in SQLit
 
 **Preview mode is the default.** You can test the complete intake flow without an Angi account or email credentials. No email leaves the machine in preview mode. See the [demo walkthrough](DEMO.md) to practice using **Test lead** and then hand off the curl test.
 
+[Printable demo guide](docs/angi-demo-guide.pdf) · [Design choices and edge cases](DEMO.md#design-choices-and-edge-cases) · [Proposed LLM personalization](DEMO.md#personalization-and-business-impact)
+
 ## Choose how to test
 
 - **Testing a running demo?** Get the full HTTPS webhook URL and API key from the host. Skip to [Send your own lead](#send-your-own-lead). You only need curl.

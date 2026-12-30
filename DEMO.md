@@ -1,76 +1,108 @@
-# Angi lead demo in seven minutes
+# Angi lead demo
 
-> Jamie Rivera needs a move-out clean. Let’s follow the request to Sparkle Cleaning, then see what happens if Angi retries or Jamie fills out another form.
+[Printable guide](docs/angi-demo-guide.pdf) · [Setup](README.md#local-setup) · [System design](SYSTEM_DESIGN.md)
 
-## Before sharing your screen
+## A seven-minute walkthrough
 
-- After [setup](README.md#local-setup), stop any older version with `./run.sh --stop`. Run `MAIL_MODE=preview ./run.sh --demo --tunnel` for a rehearsal or `./run.sh --tunnel` to reuse [configured Gmail](README.md#gmail-setup). Leave the terminal running.
-- Check the [dashboard](http://127.0.0.1:8001) sidebar. **Preview mode** saves emails locally. **Live · Gmail** sends real mail. Turn off **Show sample leads** to hide fictional examples. Earlier tests persist across restarts.
-- Open **Angi webhook** and confirm **Public ngrok endpoint**. Keep the dashboard on your machine and keep `.env` and Gmail credentials off screen. Show **Tenants** to introduce the three demo accounts.
-- To start with an empty inbox, choose **Lead inbox → Clear leads → Back up and clear**. This backs up all tenants in the current database, clears their histories and cancels pending jobs. An old request can send another introduction after the reset.
+> Jamie moves out Friday and needs a cleaner Thursday. I’ll show how Sparkle Cleaning gets her request, how she gets a reply and what happens if the lead arrives twice.
 
-## 1. Submit Jamie’s first lead · 90 seconds
+### Before sharing your screen
 
-Choose **Lead inbox → Test lead**. Keep **Sparkle Cleaning** (`123456`), **Jamie Rivera** and **House Cleaning**. Set **Customer notes** to “I’m moving out Friday. Can you clean the house Thursday?”
+- **Practice** with `MAIL_MODE=preview ./run.sh --demo --tunnel`. Emails stay local.
+- **Go live** after [Gmail setup](README.md#gmail-setup). Stop the old run with `./run.sh --stop`, then start `./run.sh --tunnel`. Check the [dashboard](http://127.0.0.1:8001) for **Live · Gmail** and **Public ngrok endpoint**.
+- **Optional reset** — **Lead inbox → Clear leads → Back up and clear** saves a backup, clears all tenants’ histories in this database and cancels pending emails. Old requests can send again.
 
-Keep the fresh fictional phone and request ID under **Address, phone and request ID**. In preview, use a fresh fictional email. Gmail offers a fresh `+tag` address that reaches the sender’s inbox. For other live providers, enter an approved test address. Submit and confirm any live send.
+### Show the first email · 2 minutes
 
-Show the job number, **Raw JSON**, **Lead details** and **Email**.
+1. Open **Tenants**. Account `123456` routes to Sparkle Cleaning.
+2. Choose **Lead inbox → Test lead**. Keep Jamie’s details. The Gmail `+tag` reaches your inbox.
+3. Enter “I’m moving out Friday. Can you clean the house Thursday?” in **Customer notes** and submit.
+4. Show **Raw JSON → Lead details → Email**. HTTP 200 confirms intake. **Accepted** means the provider accepted the email. Check Gmail to verify delivery.
 
-> The Angi account ID picks the business. The correlation ID identifies this submission. We save the lead and email task together before returning our job number. The email asks Jamie to suggest appointment times.
+### Test the business rules · 3 minutes
 
-Point out when the lead arrived. The first outreach time records when the sender picked up a live job. **Accepted** means the provider accepted it. Check the recipient’s inbox to confirm delivery. Previews and suppressed leads have no live attempt.
+| Action | What to show |
+| --- | --- |
+| **Replay request** | Same request, same job number. Only the retry count changes. |
+| **Repeat lead** → submit | New ID, same contact. Show **Suppressed** and compare both submissions in **Credit review**. |
+| **Repeat lead** → Denver Plumbing | Keep Jamie’s contact. Denver sends its own introduction. |
+| **Test lead** → Reliable HVAC | Out-of-area ZIP `46203` triggers review and allows the email. |
 
-## 2. Simulate a lost response · 45 seconds
+### Hand off to the interviewer · 2 minutes
 
-Click **Replay request**. Show the same job number and increased retry count.
+1. Open **Angi webhook → New example**. Leave **Recipient** blank in live mode. Use **Copy curl** to share the command and **Copy API key** to share the key privately.
+2. The interviewer pastes the command into Bash or Zsh, enters the webhook key and supplies an approved email when prompted.
+3. Match the job number to the dashboard. [Run the same request](README.md#send-your-own-lead) for a retry. **New ID only** tests a repeat.
 
-> Angi missed our receipt and sent the exact same request again. There’s still one lead and one introduction.
+## Design choices and edge cases
 
-## 3. Simulate Jamie submitting again · 75 seconds
+> I save the lead and email task together before replying to Angi. Gmail can be slow without delaying the receipt. If the app restarts, pending emails are still there.
 
-Click **Repeat lead**. The form generates a new correlation ID. Keep Jamie’s details and submit. Show the new job number, **Suppressed** email and **Credit review**. Compare the linked lead, matching fields and dates. **Mark reviewed** closes the local review. **Reopen review** reverses that decision.
+### Why this stack?
 
-> Two submissions, one introduction. We check this business’s previous 45 days by default. Either phone or email can match, even if phone formatting or email capitalization changes. A family might share a phone, so a person should check both jobs. The app flags possible credits for review. It never files a claim or guarantees a refund.
+| Choice | Reason |
+| --- | --- |
+| **FastAPI + Pydantic** | Validate nested JSON and identify missing fields. |
+| **SQLite** | Save both records together. Enforce unique IDs per account. |
+| **Plain JavaScript** | Run the dashboard without a separate React build. |
+| **ngrok** | Expose port `8000`. Keep the dashboard private on `8001`. |
+| **SQLite email queue** | Recover pending work after a crash. |
+| **Template** | Personalize the first reply quickly at a predictable cost. |
 
-## 4. Check business rules · 60 seconds
+### What can go wrong?
 
-Both checks can send real mail in live mode.
+| Situation | Result |
+| --- | --- |
+| Wrong key or malformed JSON | **401** for the key. **400** for broken JSON. |
+| Invalid lead or unknown account | **422**. Check required fields, email and account ID. |
+| Identical requests arrive together | **200**. One job number and at most one email. |
+| Same account and ID, changed data | **409**. Preserve the original. |
+| Database write fails | **503**. Undo the partial write so Angi can retry. |
+| Email fails | Retry temporary errors with increasing delays. Flag permanent failures and uncertain sends for review. |
 
-- From Jamie’s original lead, choose **Repeat lead**. Switch to **Denver Plumbing** (`789012`) and enter “My kitchen sink is leaking.” Keep Jamie’s contact details. Denver gets a separate introduction if it has no recent match.
-- Choose **Test lead → Reliable HVAC** (`345678`). Use fresh contact details and ZIP `46203`. This example business serves `87111` and `87122`. Show the ZIP flag in **Credit review**. That flag alone still allows the introduction.
+### What I’d change in production
 
-## 5. Hand curl to the interviewer · 2 minutes
+- **Intake.** Set up a permanent HTTPS endpoint, real account mappings and rotating credentials.
+- **Scale.** Move to managed PostgreSQL when multiple servers need to write at once. Add backups, tenant access controls and separate email workers.
+- **Email.** Use verified business domains and a provider that reports delivery, bounces and replies.
+- **Booking.** Check the calendar, confirm a slot and save the booking ID. Escalate exceptions to staff.
 
-> The buttons use the same intake code locally. Now you can act as Angi from your laptop.
+## Personalization and business impact
 
-1. **Host** — On **Angi webhook**, select Sparkle Cleaning and **New example**. In live mode leave **Recipient** blank. Use **Copy curl** to share the command. It already contains the full URL and a fresh phone and ID. Send **Copy API key** privately.
-2. **Interviewer** — Paste into Bash or Zsh, press Enter, paste the hidden webhook key and press Enter again. If prompted, enter your own approved email address. In live mode the app automatically emails a fresh contact. No project setup is required on your laptop.
-3. **Together** — Match the HTTP 200 job number to the receipt on the webhook page. Click it to inspect the lead. Run the identical command with the same recipient for the same number. Change only `Description` for HTTP 409. The original stays intact.
-4. **Optional repeat** — Click **New ID only**, then **Copy curl**. The contact now has a different submission ID. Expect a new job, a review and no second email.
+### How could a large language model (LLM) help?
 
-For a custom client, use **Copy URL**, **Copy JSON** and the two headers on the page. Replace the example email with an approved address in live mode. A [standalone curl example](README.md#send-your-own-lead) is also available.
+**Today’s template** uses the name, business, service and urgency. It misses Thursday in Jamie’s notes.
 
-Optional checks include a wrong key for HTTP 401, invalid `Email` or account `"999999"` for HTTP 422. None saves a lead. Stop the host with Ctrl+C and close any separately started tunnel.
+> Could you reply with two times that work for you this week?
 
-## Discussion after the demo
+**Proposed LLM draft** uses the move-out deadline and asks for the missing detail.
 
-### Improve conversion
+> Hi Jamie, thanks for contacting Sparkle Cleaning. With your move on Friday, what time on Thursday would work best for cleaning? We’ll check our schedule and get back to you.
 
-- Queue the personalized reply as soon as the lead is saved. Track time from receipt to provider acceptance and flag requests waiting longer than a proposed one-minute target.
-- Add real availability from the tenant’s calendar and offer two slots. Follow up through a permitted channel, stopping on reply, booking or opt-out. Compare booking rates across message variants.
+- **Limit the model to wording.** Redact contact details. The app controls recipients, prices and slots.
+- **Draft in the background.** If the model is slow or promises an unverified slot, use the template. Save the final text for retries.
 
-### Measure booked jobs
+### Increase bookings
 
-- Pass the lead ID into the booking system. Store the tenant, source, service, lead cost, credits, contact times, reply, booking ID, cancellation, completion and revenue.
-- For leads received in the same week, count the share that book within 30 days. Exclude webhook retries and attribute each booking once. Compare response times, booking rates and net spend per booking by tenant and service.
+Aim to contact leads within a minute. Offer two verified slots. Stop follow-ups on reply, booking or opt-out. Randomly test the template against the LLM draft and compare bookings, speed and cost.
+
+### Measure results
+
+Link each booking to one lead. Store source, service, contact times, job outcome, cost, credits and revenue. Compare weekly results by business. Exclude webhook retries.
+
+| Metric | Calculation |
+| --- | --- |
+| Booking rate | Share of leads that book within 30 days |
+| Speed to lead | First outreach attempt time − receipt time |
+| Response rate | Leads that replied ÷ leads contacted |
+| Repeat contact rate | Repeat submissions ÷ distinct submissions |
+| Cost per booking | Spend after credits ÷ bookings |
+| Return on ad spend | Completed job revenue ÷ spend after credits |
 
 ### Recover credits
 
-- The prototype links repeat submissions for the same tenant by phone or email. Compare the service, address and dates before treating them as the same job.
-- Match both requests to billed lead IDs and charges. Generate a review packet with the timestamps and matching fields. Remind staff before the deadline and reconcile approved credits against the next invoice.
+The demo flags a shared phone or email at one business within 45 days. Verify the job and address. Attach both billed IDs and timestamps, then track the deadline and any credits received.
 
-### Detect integration failures
+### Catch silent failures
 
-- Count validation errors by field and alert on sudden changes or unusually low lead volume. Keep rejected requests in restricted storage for diagnosis and safe replay after a fix.
-- Send a scheduled test lead to an isolated test tenant and controlled inbox. Verify the HTTP receipt, stored row and email arrival. Alert on a missing step, slow queue or provider failures.
+Alert on unusual drops in leads, spikes in validation errors or slow emails. Send a scheduled test lead to a controlled inbox. Verify the receipt, database row and email arrival.
