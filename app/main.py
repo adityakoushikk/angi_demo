@@ -73,10 +73,9 @@ def create_public_app(db: Database, api_key: str, mail: MailSettings, *, start_w
             raise HTTPException(422, "Check these fields: " + ", ".join(fields)) from None
 
         try:
-            lead_id, created = await asyncio.to_thread(
-                db.ingest, payload, mode=mail.mode, sender=mail.sender,
+            lead_id, created, repeat, review = await asyncio.to_thread(
+                db.ingest_receipt, payload, mode=mail.mode, sender=mail.sender,
             )
-            repeat, review = await asyncio.to_thread(db.credit_flags, lead_id)
         except UnknownTenant:
             raise HTTPException(422, "Unknown ALAccountId. Check the tenant mapping.") from None
         except PayloadConflict:

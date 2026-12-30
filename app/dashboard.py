@@ -1,5 +1,7 @@
 """Private loopback dashboard. This app never mounts on the public webhook port."""
+import asyncio
 import json
+import sqlite3
 from pathlib import Path
 from typing import Literal
 
@@ -9,6 +11,7 @@ from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .db import ClearConflict
 from .main import ROUTE, read_json
 from .tunnel import public_base
 
@@ -44,11 +47,29 @@ def create_dashboard(db, api_key, mail, public, *, sample_ids=()):
 
     @app.get("/api/dashboard")
     def state():
-        return {"leads": db.list_leads(), "tenants": db.tenants(), "sample_ids": sample_ids,
+        leads = db.list_leads()
+        return {"leads": leads, "tenants": db.tenants(), "sample_ids": sample_ids,
+                "clear_snapshot": db.clear_snapshot(leads),
                 "repeat_window_days": db.duplicate_days,
                 "mode": mail.mode, "sender": mail.sender,
                 "gmail": mail.mode == "smtp" and mail.smtp_host == "smtp.gmail.com",
                 "fixture": json.loads(FIXTURE.read_text())}
+
+    @app.post("/api/leads/clear")
+    async def clear_leads(request: Request):
+        nonlocal sample_ids
+        payload = await read_json(request)
+        if (not isinstance(payload, dict) or payload.get("confirm") != "CLEAR"
+                or not isinstance(payload.get("snapshot"), str)):
+            raise HTTPException(400, "Confirm the current inbox before clearing leads.")
+        try:
+            result = await asyncio.to_thread(db.clear_leads, payload["snapshot"])
+        except ClearConflict as exc:
+            raise HTTPException(409, str(exc)) from None
+        except (OSError, sqlite3.Error):
+            raise HTTPException(503, "Could not back up and clear leads. The inbox is unchanged.") from None
+        sample_ids = ()  # SQLite can reuse job numbers once the inbox is empty.
+        return result
 
     @app.get("/api/key")
     def key():

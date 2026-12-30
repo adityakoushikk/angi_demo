@@ -3,7 +3,8 @@
 import json
 import re
 import sqlite3
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from time import time
 from uuid import uuid4
@@ -17,6 +18,10 @@ class UnknownTenant(Exception):
 
 class PayloadConflict(Exception):
     """A previously accepted request ID was reused with different data."""
+
+
+class ClearConflict(Exception):
+    """The inbox changed during confirmation or a sender is still working."""
 
 
 SCHEMA = """
@@ -150,6 +155,10 @@ class Database:
             return [{**row, "service_zips": json.loads(row["service_zips"])} for row in rows]
 
     def ingest(self, payload: dict, *, mode: str, sender: str) -> tuple[int, bool]:
+        lead_id, created, _, _ = self.ingest_receipt(payload, mode=mode, sender=sender)
+        return lead_id, created
+
+    def ingest_receipt(self, payload: dict, *, mode: str, sender: str) -> tuple[int, bool, bool, bool]:
         """Store a new request, any review, and at most one email in the same transaction."""
         account, correlation = payload["ALAccountId"], payload["CorrelationId"]
         # Canonical key order lets a re-serialized JSON object replay successfully.
@@ -177,12 +186,15 @@ class Database:
                 replay = conn.execute(
                     """UPDATE leads SET duplicate_count=duplicate_count+1
                        WHERE angi_account_id=? AND correlation_id=? AND payload_json=?
-                       RETURNING id""",
+                       RETURNING id, original_lead_id""",
                     (account, correlation, raw),
                 ).fetchone()
                 if replay is None:
                     raise PayloadConflict
-                return replay["id"], False
+                review = conn.execute(
+                    "SELECT 1 FROM rebate_candidates WHERE lead_id=?", (replay["id"],)
+                ).fetchone()
+                return replay["id"], False, replay["original_lead_id"] is not None, bool(review)
 
             # Exact retries returned above. Link a distinct submission to the earliest
             # matching receipt in this business's window, even when requests race.
@@ -211,7 +223,7 @@ class Database:
                     (row["id"], now, self.duplicate_days, json.dumps(matches), json.dumps(outside)),
                 )
             if prior:
-                return row["id"], True  # Retain this submission without queuing another intro.
+                return row["id"], True, True, True  # Save the repeat without another intro.
 
             subject, body = render_intro(payload, tenant["name"])
             conn.execute(
@@ -221,15 +233,48 @@ class Database:
                 (str(uuid4()), row["id"], now, mode, sender, payload["Email"].strip(),
                  subject, body, tenant["reply_to"], now),
             )
-            return row["id"], True
+            return row["id"], True, False, bool(outside)
 
-    def credit_flags(self, lead_id: int) -> tuple[bool, bool]:
+    @staticmethod
+    def clear_snapshot(rows) -> str:
+        """Identify the newest-first lead set the user actually confirmed."""
+        if not rows:
+            return ""
+        retries = sum(r["duplicate_count"] for r in rows)
+        return f"{len(rows)}:{rows[0]['id']}:{rows[0]['received_at']}:{retries}"
+
+    def clear_leads(self, snapshot: str) -> dict:
+        """Back up the active database and clear its inbox without replacing the open file."""
         with self._connect() as conn:
-            row = conn.execute(
-                """SELECT l.original_lead_id, r.lead_id FROM leads l
-                   LEFT JOIN rebate_candidates r ON r.lead_id=l.id WHERE l.id=?""", (lead_id,)
-            ).fetchone()
-            return row["original_lead_id"] is not None, row["lead_id"] is not None
+            # Serialize intake and sender claims with the snapshot check, backup and deletion.
+            conn.execute("BEGIN IMMEDIATE")
+            rows = conn.execute(
+                "SELECT id, received_at, duplicate_count FROM leads ORDER BY id DESC"
+            ).fetchall()
+            if not rows or snapshot != self.clear_snapshot(rows):
+                raise ClearConflict("The inbox changed. Close this dialog and check the latest leads.")
+            if conn.execute("SELECT 1 FROM email_outbox WHERE status='sending' LIMIT 1").fetchone():
+                raise ClearConflict("An email is being processed. Wait for it to finish and try again.")
+
+            backups = self.path.parent / "backups"
+            backups.mkdir(mode=0o700, exist_ok=True)
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+            path = backups / f"{self.path.stem}-{stamp}-{uuid4().hex[:8]}.sqlite3"
+            path.touch(mode=0o600, exist_ok=False)
+            try:
+                # A separate reader can back up all committed WAL pages under the writer lock.
+                with self._connect() as source, closing(sqlite3.connect(path)) as target:
+                    source.backup(target)
+                    target.execute("PRAGMA journal_mode=DELETE")
+                    if target.execute("PRAGMA quick_check").fetchone() != ("ok",):
+                        raise sqlite3.DatabaseError("Backup verification failed")
+            except (OSError, sqlite3.Error):
+                path.unlink(missing_ok=True)
+                raise
+            conn.execute("DELETE FROM rebate_candidates")
+            conn.execute("DELETE FROM email_outbox")
+            conn.execute("DELETE FROM leads")
+            return {"cleared": len(rows), "backup": str(path.relative_to(self.path.parent))}
 
     def review(self, lead_id: int, reviewed: bool) -> bool:
         with self._connect() as conn:

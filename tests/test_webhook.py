@@ -169,7 +169,7 @@ def test_failed_database_write_does_not_acknowledge(client, db, monkeypatch, pay
     def unavailable(*args, **kwargs):
         raise sqlite3.OperationalError("internal database failure")
 
-    monkeypatch.setattr(db, "ingest", unavailable)
+    monkeypatch.setattr(db, "ingest_receipt", unavailable)
     result = client.post(ROUTE, headers=AUTH, json=payload)
     assert result.status_code == 503
     assert "<success>" not in result.text

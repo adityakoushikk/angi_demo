@@ -3,6 +3,7 @@
 const $ = sel => document.querySelector(sel);
 const $$ = sel => [...document.querySelectorAll(sel)];
 const symbols = {
+  trash:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
   inbox:'M4 4h16l2 11v5H2v-5L4 4ZM2 14h6l2 3h4l2-3h6',
   mail:'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM3 6l9 7 9-7',
   building:'M4 21V4a1 1 0 0 1 1-1h9v18m0-13h6v13M2 21h20M8 7h2m-2 4h2m-2 4h2m7-3h.1m-.1 4h.1',
@@ -78,7 +79,8 @@ function navigate() {
   document.title = pages[page][0]+" · Netic";
   const table = page==="leads" || page==="emails";
   $("#list").hidden = $("#stats").hidden = !table;
-  $("#add").hidden = !table;
+  $("#inbox-actions").hidden = !table;
+  $("#clear-leads").hidden = page!=="leads";
   $("#special").hidden = table;
   $("#search").placeholder = page==="emails" ? "Search messages…" : "Search leads…";
   $("#search").value = $("#tenant").value = $("#status").value = "";
@@ -163,6 +165,42 @@ function clearFilters(){
   $("#search").value=$("#tenant").value=$("#status").value="";
   cursor=0; older=false; renderRows();
 }
+const clearDialog=$("#clear-dialog"), clearConfirm=$("#clear-confirm");
+let confirmedSnapshot;
+$("#clear-leads").onclick=()=>{
+  if(!state?.clear_snapshot) return;
+  confirmedSnapshot=state.clear_snapshot;
+  const count=state.leads.length;
+  const pending=state.leads.filter(r=>r.email.status==="pending").length;
+  $("#clear-title").textContent=`Clear ${count} lead${count===1?"":"s"}?`;
+  $("#clear-scope").textContent="This clears every tenant’s leads in the current database, including hidden and filtered records, email history and credit reviews.";
+  $("#clear-effect").textContent=`${pending?pending+" pending email job"+(pending===1?"":"s")+" will be canceled. ":""}Job numbers restart at 1. ${state.mode==="preview"?"Duplicate history will be reset.":"Replaying an old request can send a real email again."}`;
+  $("#clear-error").hidden=true;
+  clearDialog.showModal();
+};
+clearDialog.oncancel=e=>{if($("#clear-cancel").disabled) e.preventDefault()};
+clearConfirm.onclick=async()=>{
+  clearConfirm.disabled=$("#clear-cancel").disabled=true;
+  clearConfirm.textContent="Backing up…";
+  $("#clear-error").hidden=true;
+  try{
+    const res=await api("leads/clear",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({confirm:"CLEAR",snapshot:confirmedSnapshot})});
+    const result=await res.json();
+    if(!res.ok) throw Error(result.detail || "Refresh and try again.");
+    clearDialog.close();
+    exampleMode=null;
+    await refresh();
+    clearFilters();
+    toast(`Cleared ${result.cleared} lead${result.cleared===1?"":"s"}. Backup saved in data/${result.backup}`);
+  }catch(error){
+    $("#clear-error").textContent=error.message;
+    $("#clear-error").hidden=false;
+  }finally{
+    clearConfirm.disabled=$("#clear-cancel").disabled=false;
+    clearConfirm.textContent="Back up and clear";
+  }
+};
 $("#rows").onclick=e=>{
   const row=e.target.closest("[data-id]");
   if(row) showLead(Number(row.dataset.id),page==="emails"?"email":"lead");
@@ -448,6 +486,7 @@ async function refresh(manual=false){
     $("#connection").classList.add("online");
     $("#link-text").textContent="Connected";
     $("#add").disabled=false;
+    $("#clear-leads").disabled=!state.clear_snapshot;
     if(data!==last || manual){
       last=data;
       $("#sample-box").hidden=!state.sample_ids.length;
@@ -468,6 +507,7 @@ async function refresh(manual=false){
     $("#connection").classList.remove("online");
     $("#link-text").textContent="Disconnected";
     $("#add").disabled=true;
+    $("#clear-leads").disabled=true;
   }
 }
 $("#reload").onclick=()=>refresh(true);

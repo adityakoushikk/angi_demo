@@ -23,6 +23,8 @@ Open the [lead inbox](http://127.0.0.1:8001). Select **Test lead** to submit a r
 
 For a separate database without samples, use `./run.sh` instead. Stop with Ctrl+C or `./run.sh --stop` before switching modes. Both databases persist across restarts.
 
+**Reset between demos** from **Lead inbox → Clear leads → Back up and clear**. This local action saves a SQLite copy in `data/backups/` and clears every tenant’s leads in the active database, including hidden records, outbox jobs and credit reviews. It cancels pending jobs and waits for you to retry if a send is in progress or a lead arrives during confirmation. Job numbers restart at 1. Replaying an old request can send live mail again. Tenant mappings and credentials stay intact. Keep the backups private because they contain lead data. Restarting an empty `--demo` database restores the nine examples.
+
 ## Send your own lead
 
 **Fastest path during a demo** — The host can use [Angi webhook](http://127.0.0.1:8001/#webhook) to choose a business and **New example**, then share **Copy curl** and privately send **Copy API key**. Paste the command into Bash or Zsh. It prompts for the key, and for a consenting recipient if the host left the email blank. **Copy JSON** provides the body for a custom client. Replace the placeholder address before sending live mail.

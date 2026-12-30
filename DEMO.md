@@ -7,6 +7,7 @@
 - After [setup](README.md#local-setup), stop any older version with `./run.sh --stop`. Run `MAIL_MODE=preview ./run.sh --demo --tunnel` for a rehearsal or `./run.sh --tunnel` to reuse [configured Gmail](README.md#gmail-setup). Leave the terminal running.
 - Check the [dashboard](http://127.0.0.1:8001) sidebar. **Preview mode** saves emails locally. **Live · Gmail** sends real mail. Turn off **Show sample leads** to hide fictional examples. Earlier tests persist across restarts.
 - Open **Angi webhook** and confirm **Public ngrok endpoint**. Keep the dashboard on your machine and keep `.env` and Gmail credentials off screen. Show **Tenants** to introduce the three demo accounts.
+- To start with an empty inbox, choose **Lead inbox → Clear leads → Back up and clear**. This backs up all tenants in the current database, clears their histories and cancels pending jobs. An old request can send another introduction after the reset.
 
 ## 1. Submit Jamie’s first lead · 90 seconds
 
@@ -51,3 +52,25 @@ Both checks can send real mail in live mode.
 For a custom client, use **Copy URL**, **Copy JSON** and the two headers on the page. Replace the example email with an approved address in live mode. A [standalone curl example](README.md#send-your-own-lead) is also available.
 
 Optional checks include a wrong key for HTTP 401, invalid `Email` or account `"999999"` for HTTP 422. None saves a lead. Stop the host with Ctrl+C and close any separately started tunnel.
+
+## Discussion after the demo
+
+### Improve conversion
+
+- Queue the personalized reply as soon as the lead is saved. Track time from receipt to provider acceptance and flag requests waiting longer than a proposed one-minute target.
+- Add real availability from the tenant’s calendar and offer two slots. Follow up through a permitted channel, stopping on reply, booking or opt-out. Compare booking rates across message variants.
+
+### Measure booked jobs
+
+- Pass the lead ID into the booking system. Store the tenant, source, service, lead cost, credits, contact times, reply, booking ID, cancellation, completion and revenue.
+- For leads received in the same week, count the share that book within 30 days. Exclude webhook retries and attribute each booking once. Compare response times, booking rates and net spend per booking by tenant and service.
+
+### Recover credits
+
+- The prototype links repeat submissions for the same tenant by phone or email. Compare the service, address and dates before treating them as the same job.
+- Match both requests to billed lead IDs and charges. Generate a review packet with the timestamps and matching fields. Remind staff before the deadline and reconcile approved credits against the next invoice.
+
+### Detect integration failures
+
+- Count validation errors by field and alert on sudden changes or unusually low lead volume. Keep rejected requests in restricted storage for diagnosis and safe replay after a fix.
+- Send a scheduled test lead to an isolated test tenant and controlled inbox. Verify the HTTP receipt, stored row and email arrival. Alert on a missing step, slow queue or provider failures.

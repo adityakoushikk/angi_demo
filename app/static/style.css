@@ -65,6 +65,18 @@ header{padding:0 33px;height:66px;background:white;border-bottom:1px solid var(-
 .secondary{background:white;border:1px solid #dce2e8}
 .secondary:hover{background:#f6f9fb}
 #add{padding:0 17px;height:41px}
+#inbox-actions{display:flex;align-items:center;gap:10px}
+#clear-leads{height:41px;color:#536176}
+#clear-leads:not(:disabled):hover{color:#a22f35;border-color:#e9b2b5;background:#fff7f7}
+#clear-leads svg{width:16px}
+#clear-dialog{border-radius:14px;width:min(450px,94vw);max-height:92dvh;overflow:auto}
+#clear-info{padding:18px 24px;display:grid;gap:12px;font-size:13.5px;line-height:1.55}
+#clear-info .warning{margin:0}
+#clear-error{color:#a02332;font-weight:550}
+#clear-dialog .dialog-bottom{justify-content:flex-end}
+#clear-confirm{background:#ac303a;border-color:#982c35}
+#clear-confirm:not(:disabled):hover{background:#932631}
+#toast{overflow-wrap:anywhere}
 .card,.stat{background:white;border:1px solid var(--line);border-radius:var(--radius);box-shadow:0 2px 3px #10233403}
 #stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:15px;margin-bottom:24px}
 .stat{display:flex;gap:15px;padding:20px;align-items:center}
@@ -262,6 +274,11 @@ summary{color:var(--teal);font-weight:500;font-size:13px}
   h1{font-size:25px}
 }
 @media(max-width:530px){
+  .page-title:has(#inbox-actions:not([hidden])){flex-wrap:wrap}
+  #inbox-actions{gap:7px}
+  #clear-leads{height:37px;padding-inline:10px;font-size:13px}
+  #clear-info{padding:16px}
+  #clear-dialog button{padding-inline:11px}
   .crumb{display:none}
   .page-title p{display:none}
   .stat{gap:9px;padding:12px 9px}
